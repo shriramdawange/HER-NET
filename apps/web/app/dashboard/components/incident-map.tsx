@@ -1,11 +1,36 @@
 'use client';
 
-import { CircleMarker, MapContainer, Popup, TileLayer, ZoomControl } from "react-leaflet";
-import type { Incident } from "./types";
+import { useEffect } from "react";
+import { CircleMarker, MapContainer, Popup, TileLayer, ZoomControl, useMap } from "react-leaflet";
+import type { Incident, PoliceStation } from "./types";
 
-type Props = { incidents: Incident[]; selectedId: string | null; onSelect: (id: string) => void };
+type Props = {
+  incidents: Incident[];
+  stations: PoliceStation[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+};
 
-export default function IncidentMap({ incidents, selectedId, onSelect }: Props) {
+function FitView({ incidents, selectedId }: { incidents: Incident[]; selectedId: string | null }) {
+  const map = useMap();
+  useEffect(() => {
+    const selected = incidents.find((incident) => incident.id === selectedId);
+    if (selected) {
+      map.setView([selected.latitude, selected.longitude], Math.max(map.getZoom(), 13), { animate: true });
+      return;
+    }
+    if (incidents.length === 1) {
+      map.setView([incidents[0].latitude, incidents[0].longitude], 12, { animate: true });
+      return;
+    }
+    if (incidents.length > 1) {
+      map.fitBounds(incidents.map((incident) => [incident.latitude, incident.longitude] as [number,number]), { padding: [35,35], maxZoom: 13 });
+    }
+  }, [incidents, selectedId, map]);
+  return null;
+}
+
+export default function IncidentMap({ incidents, stations, selectedId, onSelect }: Props) {
   const center: [number,number] = incidents.length
     ? [incidents[0].latitude, incidents[0].longitude]
     : [19.8762, 75.3433];
@@ -13,14 +38,29 @@ export default function IncidentMap({ incidents, selectedId, onSelect }: Props) 
   return (
     <MapContainer center={center} zoom={incidents.length ? 12 : 11} scrollWheelZoom zoomControl={false}>
       <ZoomControl position="bottomright" />
+      <FitView incidents={incidents} selectedId={selectedId} />
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      {stations.map((station) => (
+        <CircleMarker
+          key={station.id}
+          center={[station.latitude, station.longitude]}
+          radius={5}
+          pathOptions={{ color: "#5b4778", fillColor: "#8a75aa", fillOpacity: .9, weight: 2 }}
+        >
+          <Popup>
+            <strong>{station.name}</strong><br />
+            {[station.city,station.region].filter(Boolean).join(", ")}<br />
+            Police station directory point
+          </Popup>
+        </CircleMarker>
+      ))}
       {incidents.map((incident) => {
         const active = incident.status === "active";
         const selected = incident.id === selectedId;
-        const color = active ? "#d44d61" : incident.status === "responder_assigned" ? "#c58b3b" : "#35866f";
+        const color = active ? "#d44d61" : "#c58b3b";
         return (
           <CircleMarker
             key={incident.id}
