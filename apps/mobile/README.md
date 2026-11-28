@@ -2,26 +2,20 @@
 
 This directory contains the HER-NET Flutter client.
 
-## Run
+## Run on Android
 
-```powershell
-flutter pub get
-flutter run --dart-define=SUPABASE_URL=https://PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-```
+Generate the native Android project with the HER-NET package identifier in.gensolutions.her_net, copy google-services.json into android/app, then run flutter pub get and flutter run with your Supabase URL and publishable key.
 
-If native platform folders are absent, generate them once with:
+The Android application ID must stay exactly in.gensolutions.her_net to match the Firebase Android registration.
 
-```powershell
-flutter create --platforms=android,ios .
-```
+## Push notifications
+
+On Android, HER-NET requests notification permission after sign-in, registers the FCM device token in the signed-in user's device_push_tokens row, and handles foreground/background messages. Push only reaches a HER-NET account with an active app installation and an enabled device token. A phone-only contact that has not linked a HER-NET account cannot receive FCM; SMS is a separate provider integration.
+
+The Firebase service-account JSON must never be committed. Store it in Supabase Edge Function secrets as FCM_SERVICE_ACCOUNT_JSON, with FCM_PROJECT_ID and HER_NET_DISPATCH_SECRET. The dispatcher accepts server-to-server requests only.
 
 ## Android permissions
 
-After platform generation, add the required location permissions to
-`android/app/src/main/AndroidManifest.xml`. Start with foreground location
-only: `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`. Background location
-and a persistent foreground service are deliberately not requested in this MVP.
+The CI workflow adds foreground location and Android 13+ notification permissions. Background location and a persistent foreground service are deliberately not requested in this MVP.
 
-Camera, microphone, contacts and background location permissions must be added
-only alongside the actual feature, consent UI, platform-specific handling and
-privacy disclosure. Do not assume the operating system permits silent recording.
+Camera, microphone, contacts and background location permissions must be added only alongside the actual feature, consent UI, platform-specific handling and privacy disclosure.
