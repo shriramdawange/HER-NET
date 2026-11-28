@@ -377,3 +377,11 @@ on public.police_stations for each row execute function private.log_police_stati
 drop trigger if exists audit_responder_verification_changes on public.responder_verifications;
 create trigger audit_responder_verification_changes after insert or update or delete
 on public.responder_verifications for each row execute function private.log_responder_verification_audit();
+
+
+-- Only verified active station records are visible to ordinary app accounts.
+drop policy if exists "authenticated users can read active stations" on public.police_stations;
+drop policy if exists "authenticated users can read verified active stations" on public.police_stations;
+create policy "authenticated users can read verified active stations"
+on public.police_stations for select to authenticated
+using (is_active = true and is_verified = true);
