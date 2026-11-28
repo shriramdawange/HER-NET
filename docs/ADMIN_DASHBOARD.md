@@ -26,6 +26,8 @@ This initial bootstrap cannot be performed from the public web client. The UI's 
 
 After the first super-admin signs in at `/login`, they can provision police administrators and officers against an active police-station record. Revoke access by removing a membership row or setting `is_active = false`.
 
+Police-station records start **pending and inactive**. A super-admin must enter an official source/reference and verify the station before it becomes active. Only verified, active stations can receive assignments, staff memberships or trigger the app's opt-in station-arrival check. Verification and responder approval changes are written to the audit trail.
+
 ## Local development
 
 From `apps/web`:
