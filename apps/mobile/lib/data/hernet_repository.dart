@@ -1,0 +1,121 @@
+import 'package:geolocator/geolocator.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class HerNetRepository {
+  HerNetRepository() : _client = Supabase.instance.client;
+  final SupabaseClient _client;
+
+  String get _userId {
+    final id = _client.auth.currentUser?.id;
+    if (id == null) throw const AuthException('You are signed out.');
+    return id;
+  }
+
+  Future<Map<String, dynamic>> getMyProfile() async {
+    return _client.from('profiles')
+        .select('display_name, station_alerts_enabled')
+        .eq('id', _userId).single();
+  }
+
+  Future<void> updateStationAlerts(bool enabled) async {
+    await _client.from('profiles')
+        .update({'station_alerts_enabled': enabled}).eq('id', _userId);
+  }
+
+  Future<void> updateResponderAvailability({
+    required bool available,
+    Position? position,
+  }) async {
+    await _client.from('responder_presence').upsert({
+      'user_id': _userId,
+      'is_available': available,
+      if (position != null) 'last_latitude': position.latitude,
+      if (position != null) 'last_longitude': position.longitude,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getContacts() async {
+    final rows = await _client.from('emergency_contacts')
+        .select().eq('user_id', _userId).order('created_at');
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> addContact({
+    required String name,
+    required String phone,
+    required String relationship,
+    required bool notifyOnStationArrival,
+  }) async {
+    await _client.from('emergency_contacts').insert({
+      'user_id': _userId,
+      'contact_name': name.trim(),
+      'phone_e164': phone.trim(),
+      'relationship': relationship.trim().isEmpty ? null : relationship.trim(),
+      'notify_on_station_arrival': notifyOnStationArrival,
+      'notify_on_sos': true,
+    });
+  }
+
+  Future<void> deleteContact(String id) async {
+    await _client.from('emergency_contacts')
+        .delete().eq('id', id).eq('user_id', _userId);
+  }
+
+  Future<Map<String, dynamic>> startEmergency(Position position) async {
+    final response = await _client.functions.invoke('start-emergency', body: {
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+      'accuracy_m': position.accuracy,
+      'trigger': 'manual_sos',
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Emergency could not be started. Use your phone emergency calling feature.');
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getResponderOffers() async {
+    final rows = await _client.from('responder_offers')
+        .select('id, status, approximate_distance_m, created_at, expires_at')
+        .eq('responder_id', _userId).eq('status', 'pending')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<Map<String, dynamic>> acceptResponderOffer(String offerId) async {
+    final response = await _client.functions.invoke(
+      'accept-responder', body: {'offer_id': offerId},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('This request is no longer available.');
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<Map<String, dynamic>> checkPoliceStationArrival(Position position) async {
+    final response = await _client.functions.invoke('station-checkin', body: {
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+      'accuracy_m': position.accuracy,
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Station check could not be recorded.');
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getStations() async {
+    final rows = await _client.from('police_stations')
+        .select('id, name, city, region, arrival_radius_m')
+        .eq('is_active', true).order('name').limit(100);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<List<Map<String, dynamic>>> getMyStationVisits() async {
+    final rows = await _client.from('station_visits')
+        .select('id, arrival_at, notification_status, police_stations(name, city)')
+        .eq('user_id', _userId).order('arrival_at', ascending: false).limit(20);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+}
