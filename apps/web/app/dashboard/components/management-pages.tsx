@@ -138,7 +138,7 @@ export function UserAccessPage() {
                 <label className="field-label">Assigned police station</label>
                 <select className="select-field" value={stationId} onChange={(e)=>setStationId(e.target.value)}>
                   <option value="">Choose a station…</option>
-                  {stations.filter(s=>s.is_active).map(s=><option value={s.id} key={s.id}>{s.name}{s.city ? " · "+s.city : ""}</option>)}
+                  {stations.filter(s=>s.is_active && s.is_verified).map(s=><option value={s.id} key={s.id}>{s.name}{s.city ? " · "+s.city : ""}</option>)}
                 </select>
               </div>}
               {role==="super_admin" ? <div className="role-note">Super-admin access is created only by the project owner through the documented bootstrap procedure.</div> : null}
