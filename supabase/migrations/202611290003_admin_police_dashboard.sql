@@ -50,6 +50,12 @@ create index if not exists admin_audit_logs_station_created_idx
 create index if not exists admin_audit_logs_created_idx
   on public.admin_audit_logs(created_at desc);
 
+alter table public.police_stations
+  add column if not exists is_verified boolean not null default false,
+  add column if not exists verification_source text,
+  add column if not exists verified_at timestamptz,
+  add column if not exists verified_by uuid references auth.users(id) on delete set null;
+
 create or replace function private.is_super_admin()
 returns boolean language sql stable security definer set search_path = ''
 as $$
@@ -62,30 +68,37 @@ $$;
 
 create or replace function private.has_station_access(p_station_id uuid)
 returns boolean language sql stable security definer set search_path = ''
-as $$
+as $
   select exists (
-    select 1 from public.admin_memberships m
+    select 1
+    from public.admin_memberships m
+    join public.police_stations s on s.id = m.station_id
     where m.user_id = (select auth.uid())
       and m.station_id = p_station_id
       and m.role in ('police_admin', 'police_officer')
       and m.is_active = true
+      and s.is_active = true
+      and s.is_verified = true
   );
-$$;
+$;
 
 create or replace function private.can_access_incident(p_emergency_id uuid)
 returns boolean language sql stable security definer set search_path = ''
-as $$
+as $
   select private.is_super_admin()
     or exists (
       select 1
       from public.incident_assignments a
       join public.admin_memberships m on m.station_id = a.station_id
+      join public.police_stations s on s.id = a.station_id
       where a.emergency_id = p_emergency_id
         and m.user_id = (select auth.uid())
         and m.role in ('police_admin', 'police_officer')
         and m.is_active = true
+        and s.is_active = true
+        and s.is_verified = true
     );
-$$;
+$;
 
 create or replace function private.write_admin_audit_log()
 returns trigger language plpgsql security definer set search_path = ''
@@ -181,6 +194,10 @@ with check (
   (select private.is_super_admin())
   and role in ('police_admin', 'police_officer')
   and station_id is not null
+  and exists (
+    select 1 from public.police_stations s
+    where s.id = station_id and s.is_active = true and s.is_verified = true
+  )
 );
 
 drop policy if exists "super admins read all incident assignments" on public.incident_assignments;
@@ -199,6 +216,10 @@ on public.incident_assignments for insert to authenticated
 with check (
   (select private.is_super_admin())
   and assigned_by = (select auth.uid())
+  and exists (
+    select 1 from public.police_stations s
+    where s.id = station_id and s.is_active = true and s.is_verified = true
+  )
 );
 
 drop policy if exists "super admins remove assignments" on public.incident_assignments;
