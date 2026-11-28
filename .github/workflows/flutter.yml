@@ -1,0 +1,30 @@
+name: Flutter CI
+
+on:
+  push:
+    branches: [main, Shriram, Agent]
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/flutter.yml'
+  pull_request:
+    branches: [main, Shriram, Agent]
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/flutter.yml'
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
