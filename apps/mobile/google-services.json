@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1079740944990",
+    "project_id": "her-net",
+    "storage_bucket": "her-net.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1079740944990:android:91789cc228d876d8305acf",
+        "android_client_info": {
+          "package_name": "in.gensolutions.her_net"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyABmx0aT_eQM5saXqEhMDCdL5vU1f7bnHM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
