@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/hernet_repository.dart';
 
 class RespondersPage extends StatefulWidget {
@@ -10,12 +13,47 @@ class RespondersPage extends StatefulWidget {
 class _RespondersPageState extends State<RespondersPage> {
   final _repository = HerNetRepository();
   late Future<List<Map<String, dynamic>>> _offers;
+  RealtimeChannel? _offersChannel;
+
   @override
   void initState() {
     super.initState();
     _reload();
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id;
+    if (userId != null) {
+      _offersChannel = client
+          .channel('responder-offers-$userId')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'responder_offers',
+            callback: (_) {
+              if (mounted) setState(_reload);
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'responder_offers',
+            callback: (_) {
+              if (mounted) setState(_reload);
+            },
+          )
+          .subscribe();
+    }
   }
+
   void _reload() => _offers = _repository.getResponderOffers();
+
+  @override
+  void dispose() {
+    final channel = _offersChannel;
+    if (channel != null) {
+      unawaited(Supabase.instance.client.removeChannel(channel));
+    }
+    super.dispose();
+  }
 
   Future<void> _accept(String id) async {
     try {
