@@ -1,0 +1,365 @@
+'use client';
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import type { Incident, PoliceStation, AdminRole } from "./types";
+
+const IncidentMap = dynamic(() => import("./incident-map"), {
+  ssr: false,
+  loading: () => <div className="empty-state">Loading live incident map…</div>,
+});
+
+type Props = { role: AdminRole; stationId: string | null };
+
+type TimelineEvent = {
+  id: string;
+  event_type: string;
+  created_at: string;
+  details: Record<string, unknown>;
+};
+
+const timeAgo = (value: string) => {
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+  if (seconds < 60) return seconds + " sec ago";
+  if (seconds < 3600) return Math.floor(seconds / 60) + " min ago";
+  if (seconds < 86400) return Math.floor(seconds / 3600) + " hr ago";
+  return Math.floor(seconds / 86400) + " days ago";
+};
+
+const shortId = (id: string) => id.slice(0,8).toUpperCase();
+
+export function LiveCommandCenter({ role, stationId }: Props) {
+  const supabase = useMemo(() => createClient(), []);
+  const [incidents,setIncidents] = useState<Incident[]>([]);
+  const [stations,setStations] = useState<PoliceStation[]>([]);
+  const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
+  const [selectedId,setSelectedId] = useState<string | null>(null);
+  const [filter,setFilter] = useState("active");
+  const [stationChoice,setStationChoice] = useState("");
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState<string | null>(null);
+  const [connected,setConnected] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const { data: sessions, error: sessionError } = await supabase
+      .from("emergency_sessions")
+      .select("id,user_id,status,trigger_type,latitude,longitude,accuracy_m,started_at,ended_at")
+      .order("started_at", { ascending: false })
+      .limit(80);
+
+    if (sessionError) throw sessionError;
+
+    const rows = sessions ?? [];
+    const incidentIds = rows.map((row) => row.id);
+    const userIds = [...new Set(rows.map((row) => row.user_id))];
+
+    const [assignmentResult,profileResult,offerResult,stationResult] = await Promise.all([
+      incidentIds.length
+        ? supabase.from("incident_assignments")
+            .select("id,emergency_id,station_id,status,assigned_at,police_stations(name,city)")
+            .in("emergency_id", incidentIds)
+        : Promise.resolve({ data: [], error: null }),
+      userIds.length
+        ? supabase.from("profiles").select("id,display_name").in("id", userIds)
+        : Promise.resolve({ data: [], error: null }),
+      incidentIds.length
+        ? supabase.from("responder_offers").select("emergency_id,status").in("emergency_id", incidentIds)
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from("police_stations").select("id,name,city,region").eq("is_active", true).order("name"),
+    ]);
+
+    if (assignmentResult.error) throw assignmentResult.error;
+    if (profileResult.error) throw profileResult.error;
+    if (offerResult.error) throw offerResult.error;
+    if (stationResult.error) throw stationResult.error;
+
+    const assignmentByIncident = new Map<string, any>();
+    for (const assignment of assignmentResult.data ?? []) {
+      assignmentByIncident.set(assignment.emergency_id, assignment);
+    }
+    const profileByUser = new Map<string, string>();
+    for (const profile of profileResult.data ?? []) {
+      profileByUser.set(profile.id, profile.display_name || "HER-NET user");
+    }
+    const offersByIncident = new Map<string, {total:number;accepted:number}>();
+    for (const offer of offerResult.data ?? []) {
+      const current = offersByIncident.get(offer.emergency_id) ?? {total:0,accepted:0};
+      current.total += 1;
+      if (offer.status === "accepted") current.accepted += 1;
+      offersByIncident.set(offer.emergency_id,current);
+    }
+
+    const mapped: Incident[] = rows.map((row) => {
+      const assignment = assignmentByIncident.get(row.id);
+      const station = assignment?.police_stations as {name?:string;city?:string} | null;
+      const offers = offersByIncident.get(row.id) ?? {total:0,accepted:0};
+      return {
+        ...row,
+        profileName: profileByUser.get(row.user_id) ?? "HER-NET user",
+        assignment: assignment ? {
+          id: assignment.id,
+          station_id: assignment.station_id,
+          station_name: station?.name ?? "Assigned station",
+          status: assignment.status,
+          assigned_at: assignment.assigned_at,
+        } : undefined,
+        offers: offers.total,
+        respondersAccepted: offers.accepted,
+      };
+    });
+
+    setIncidents(mapped);
+    setStations((stationResult.data ?? []) as PoliceStation[]);
+    setSelectedId((current) => current && mapped.some((item) => item.id === current)
+      ? current
+      : mapped[0]?.id ?? null);
+  },[supabase]);
+
+  const loadTimeline = useCallback(async (incidentId: string) => {
+    const { data, error: timelineError } = await supabase
+      .from("incident_events")
+      .select("id,event_type,created_at,details")
+      .eq("emergency_id",incidentId)
+      .order("created_at",{ascending:false})
+      .limit(12);
+    if (timelineError) {
+      setTimeline([]);
+      return;
+    }
+    setTimeline((data ?? []) as TimelineEvent[]);
+  },[supabase]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        await refresh();
+        if (alive) setError(null);
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : "Could not load incident data.");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+    void load();
+
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => { void load(); }, 250);
+    };
+    const channel = supabase.channel("hernet-police-command-live")
+      .on("postgres_changes",{event:"*",schema:"public",table:"emergency_sessions"},scheduleRefresh)
+      .on("postgres_changes",{event:"*",schema:"public",table:"incident_assignments"},scheduleRefresh)
+      .on("postgres_changes",{event:"*",schema:"public",table:"incident_events"},scheduleRefresh)
+      .on("postgres_changes",{event:"*",schema:"public",table:"responder_offers"},scheduleRefresh)
+      .subscribe((status) => {
+        if (!alive) return;
+        setConnected(status === "SUBSCRIBED");
+      });
+
+    return () => {
+      alive = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  },[refresh,supabase]);
+
+  useEffect(() => {
+    if (selectedId) void loadTimeline(selectedId);
+    else setTimeline([]);
+  },[selectedId,loadTimeline]);
+
+  const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
+  const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
+  const filtered = incidents.filter((incident) => {
+    if (filter === "active") return ["active","responder_assigned"].includes(incident.status);
+    if (filter === "unassigned") return !incident.assignment && ["active","responder_assigned"].includes(incident.status);
+    if (filter === "resolved") return ["resolved","cancelled"].includes(incident.status);
+    return true;
+  });
+  const resolvedToday = incidents.filter((incident) =>
+    incident.status === "resolved" && new Date(incident.ended_at ?? incident.started_at).toDateString() === new Date().toDateString()
+  ).length;
+  const assignedCount = incidents.filter((incident) => incident.assignment && incident.assignment.status !== "resolved").length;
+  const responderCount = incidents.reduce((sum,incident) => sum + incident.respondersAccepted,0);
+
+  const assign = async (incident: Incident) => {
+    if (role !== "super_admin" || !stationChoice) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      if (incident.assignment) {
+        const { error: deleteError } = await supabase.from("incident_assignments").delete().eq("id",incident.assignment.id);
+        if (deleteError) throw deleteError;
+      }
+      const { error: insertError } = await supabase.from("incident_assignments").insert({
+        emergency_id: incident.id,
+        station_id: stationChoice,
+        assigned_by: user.id,
+        status: "assigned",
+      });
+      if (insertError) throw insertError;
+      setNotice("Incident assigned to the selected station.");
+      await refresh();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not assign incident.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateAssignment = async (incident: Incident, nextStatus: "acknowledged" | "resolved") => {
+    if (!incident.assignment) return;
+    setBusy(true);
+    setNotice(null);
+    const now = new Date().toISOString();
+    const patch: Record<string,string> = { status: nextStatus, updated_at: now };
+    if (nextStatus === "acknowledged") patch.acknowledged_at = now;
+    if (nextStatus === "resolved") patch.resolved_at = now;
+    try {
+      const { error: updateError } = await supabase.from("incident_assignments")
+        .update(patch).eq("id",incident.assignment.id);
+      if (updateError) throw updateError;
+      setNotice(nextStatus === "acknowledged" ? "Incident acknowledged." : "Assignment marked resolved.");
+      await refresh();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not update incident status.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusLabel = (status:string) => status.replaceAll("_"," ");
+  const locationText = (incident:Incident) => incident.latitude.toFixed(4) + ", " + incident.longitude.toFixed(4);
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">HER-NET / OPERATIONS</span>
+          <h1>Command centre</h1>
+          <p>Monitor safety sessions and coordinate station response from one live workspace.</p>
+        </div>
+        <span className={"live-pill" + (connected ? "" : " offline")}><span />{connected ? "REALTIME CONNECTED" : "RECONNECTING"}</span>
+      </div>
+
+      {error && <div className="form-error" style={{marginBottom:16}}>Data access error: {error}</div>}
+      {notice && <div className="role-note" style={{marginBottom:16}}>{notice}</div>}
+
+      <section className="stats-grid">
+        <div className="stat-card alert"><div className="stat-top">Active safety sessions <span className="stat-icon">!</span></div><div className="stat-value">{activeIncidents.length}</div><div className="stat-note">Open incidents visible to your access scope</div></div>
+        <div className="stat-card warning"><div className="stat-top">Awaiting station action <span className="stat-icon">⌖</span></div><div className="stat-value">{incidents.filter((i) => !i.assignment && ["active","responder_assigned"].includes(i.status)).length}</div><div className="stat-note">Unassigned sessions for super-admin review</div></div>
+        <div className="stat-card"><div className="stat-top">Responder acceptances <span className="stat-icon">◇</span></div><div className="stat-value">{responderCount}</div><div className="stat-note">Accepted offers in the latest 80 sessions</div></div>
+        <div className="stat-card success"><div className="stat-top">Resolved today <span className="stat-icon">✓</span></div><div className="stat-value">{resolvedToday}</div><div className="stat-note">Sessions marked resolved today</div></div>
+      </section>
+
+      <section className="console-grid">
+        <div className="panel">
+          <div className="panel-header">
+            <div><div className="panel-title">Incident queue</div><div className="panel-subtitle">{filtered.length} records · changes stream live</div></div>
+            <div className="toolbar">
+              <select className="select-field" style={{width:130}} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                <option value="active">Active</option><option value="unassigned">Unassigned</option><option value="resolved">Resolved</option><option value="all">All sessions</option>
+              </select>
+            </div>
+          </div>
+          {loading ? <div className="empty-state">Loading secured incident feed…</div> : filtered.length === 0 ? (
+            <div className="empty-state"><strong>No incidents in this view</strong>New eligible sessions will appear here when recorded.</div>
+          ) : (
+            <div className="incident-list">
+              {filtered.map((incident) => (
+                <button key={incident.id} className={"incident-row" + (selectedId === incident.id ? " selected" : "")} onClick={() => setSelectedId(incident.id)} style={{textAlign:"left",width:"100%",background:selectedId===incident.id?"#faf9fc":"#fff",border:0}}>
+                  <span className={"incident-marker " + incident.status} />
+                  <span className="incident-main">
+                    <span className="incident-id">HN-{shortId(incident.id)}</span>
+                    <span className="incident-description" style={{display:"block"}}>{incident.profileName} · {incident.trigger_type.replaceAll("_"," ")}</span>
+                    <span className="incident-meta"><span>{incident.assignment?.station_name ?? "Not assigned to a station"}</span><span>·</span><span>{incident.offers} responder offers</span></span>
+                  </span>
+                  <span className="incident-side"><span className={"status-badge " + incident.status}>{statusLabel(incident.status)}</span><span className="incident-time" style={{display:"block"}}>{timeAgo(incident.started_at)}</span></span>
+                </button>
+              ))}
+            </div>
+          )}
+          {selected && (
+            <div className="detail-panel">
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+                <div><div className="eyebrow">SELECTED INCIDENT</div><div className="panel-title" style={{marginTop:4}}>HN-{shortId(selected.id)}</div></div>
+                <span className={"status-badge " + selected.status}>{statusLabel(selected.status)}</span>
+              </div>
+              <div className="detail-grid">
+                <div className="detail-field"><span>Reported by</span><strong>{selected.profileName}</strong></div>
+                <div className="detail-field"><span>Started</span><strong>{new Date(selected.started_at).toLocaleString()}</strong></div>
+                <div className="detail-field"><span>Location (authorised view)</span><strong>{locationText(selected)}</strong></div>
+                <div className="detail-field"><span>GPS accuracy</span><strong>{selected.accuracy_m == null ? "Not supplied" : Math.round(selected.accuracy_m) + " m"}</strong></div>
+                <div className="detail-field"><span>Station assignment</span><strong>{selected.assignment?.station_name ?? "Unassigned"}</strong></div>
+                <div className="detail-field"><span>Responders accepted</span><strong>{selected.respondersAccepted} of {selected.offers} offers</strong></div>
+              </div>
+
+              {role === "super_admin" && ["active","responder_assigned"].includes(selected.status) && (
+                <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
+                  <select className="select-field" style={{maxWidth:260}} value={stationChoice} onChange={(e) => setStationChoice(e.target.value)}>
+                    <option value="">Choose a police station…</option>
+                    {stations.map((station) => <option value={station.id} key={station.id}>{station.name}{station.city ? " · " + station.city : ""}</option>)}
+                  </select>
+                  <button className="button button-primary" disabled={!stationChoice || busy} onClick={() => void assign(selected)}>{busy ? "Saving…" : selected.assignment ? "Reassign station" : "Assign to station"}</button>
+                </div>
+              )}
+
+              {selected.assignment && role !== "super_admin" && (
+                <div className="toolbar" style={{marginBottom:12}}>
+                  {selected.assignment.status === "assigned" && <button className="button button-primary" disabled={busy} onClick={() => void updateAssignment(selected,"acknowledged")}>Acknowledge</button>}
+                  {selected.assignment.status !== "resolved" && <button className="button button-secondary" disabled={busy} onClick={() => void updateAssignment(selected,"resolved")}>Mark resolved</button>}
+                </div>
+              )}
+              {selected.assignment && role === "super_admin" && selected.assignment.status !== "resolved" && (
+                <div className="toolbar" style={{marginBottom:12}}>
+                  <button className="button button-secondary" disabled={busy} onClick={() => void updateAssignment(selected,"resolved")}>Mark assignment resolved</button>
+                </div>
+              )}
+
+              <div className="panel-subtitle" style={{marginBottom:7}}>Recent incident events</div>
+              {timeline.length ? timeline.slice(0,4).map((event) => (
+                <div key={event.id} className="incident-meta" style={{padding:"5px 0",borderTop:"1px solid #efedf2"}}>
+                  <strong style={{color:"var(--ink)"}}>{event.event_type.replaceAll("_"," ")}</strong><span>·</span><span>{timeAgo(event.created_at)}</span>
+                </div>
+              )) : <div className="incident-meta">No additional timeline events.</div>}
+            </div>
+          )}
+        </div>
+
+        <div className="panel">
+          <div className="panel-header"><div><div className="panel-title">Live incident map</div><div className="panel-subtitle">Only incidents visible to your station scope are plotted</div></div><span className="realtime-label">LIVE</span></div>
+          <div className="map-frame">
+            <IncidentMap incidents={activeIncidents} selectedId={selectedId} onSelect={setSelectedId} />
+          </div>
+          <div className="map-legend">
+            <span className="legend-item"><span className="legend-dot" />Active SOS</span>
+            <span className="legend-item"><span className="legend-dot assigned" />Responder assigned</span>
+            <span className="legend-item"><span className="legend-dot resolved" />Resolved</span>
+          </div>
+          <div className="panel-body" style={{borderTop:"1px solid var(--line)"}}>
+            <div className="panel-title">Your operating scope</div>
+            <div className="panel-subtitle" style={{lineHeight:1.6,marginTop:7}}>
+              {role === "super_admin" ? "Super-admin view: all incidents are visible. Assign incidents to a verified station to grant station-level access." : "Station-scoped view: only incidents explicitly assigned to your police station are visible. Exact coordinates are returned under database access policies."}
+            </div>
+          </div>
+        </div>
+      </section>
+      <div className="panel" style={{marginTop:16}}>
+        <div className="panel-header"><div><div className="panel-title">Operational integrity</div><div className="panel-subtitle">What this console does and does not represent</div></div><span className="status-badge assigned">PILOT CONSOLE</span></div>
+        <div className="panel-body" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:14}}>
+          <div className="detail-field"><span>Incident source</span><strong>HER-NET app sessions</strong></div>
+          <div className="detail-field"><span>Police dispatch</span><strong>Not integrated / no dispatch acknowledgement</strong></div>
+          <div className="detail-field"><span>Data scope</span><strong>Assigned station or super-admin scope</strong></div>
+          <div className="detail-field"><span>Realtime</span><strong>{connected ? "Connected" : "Reconnecting"}</strong></div>
+        </div>
+      </div>
+    </>
+  );
+}
