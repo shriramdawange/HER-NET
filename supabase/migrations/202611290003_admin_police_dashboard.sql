@@ -151,6 +151,7 @@ revoke all on function private.write_admin_audit_log() from public, anon, authen
 grant execute on function private.is_super_admin() to authenticated;
 grant execute on function private.has_station_access(uuid) to authenticated;
 grant execute on function private.can_access_incident(uuid) to authenticated;
+grant usage on schema private to authenticated;
 
 drop trigger if exists audit_admin_membership_changes on public.admin_memberships;
 create trigger audit_admin_membership_changes
