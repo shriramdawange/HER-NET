@@ -17,6 +17,33 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 
+async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string) {
+  const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
+  if (!secret) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  try {
+    const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
+      method: "POST",
+      headers: {
+        apikey: anonKey,
+        Authorization: "Bearer " + serviceKey,
+        "x-hernet-dispatch-secret": secret,
+      },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error("Push dispatcher returned", response.status, result.error ?? "unknown_error");
+      return { status: "queued_not_sent", accepted_by_fcm: 0 };
+    }
+    return {
+      status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance",
+      accepted_by_fcm: Number(result.accepted_by_fcm ?? 0),
+    };
+  } catch (error) {
+    console.error("Push dispatcher could not be reached", error);
+    return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -24,9 +51,9 @@ Deno.serve(async (req) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anonKey || !serviceKey) return json({ error: "Server is not configured" }, 500);
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Authentication required" }, 401);
 
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  if (!token) return json({ error: "Authentication required" }, 401);
   const auth = createClient(url, anonKey);
   const { data: authData, error: authError } = await auth.auth.getUser(token);
   if (authError || !authData.user) return json({ error: "Invalid session" }, 401);
@@ -53,7 +80,6 @@ Deno.serve(async (req) => {
     .eq("is_active", true).limit(1000);
   if (stationError) return json({ error: "Station directory unavailable" }, 500);
 
-  // Close visits after moving well beyond the station boundary (with a 100 m hysteresis).
   const { data: openVisits } = await admin.from("station_visits")
     .select("id, station_id, police_stations(latitude, longitude, arrival_radius_m)")
     .eq("user_id", userId).is("departure_at", null);
@@ -95,26 +121,33 @@ Deno.serve(async (req) => {
   const { data: contacts } = await admin.from("emergency_contacts")
     .select("id").eq("user_id", userId).eq("notify_on_station_arrival", true);
   if (contacts?.length) {
-    await admin.from("notification_outbox").insert(contacts.map((contact) => ({
+    const { error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
       user_id: userId,
       contact_id: contact.id,
       event_type: "police_station_arrival",
-      channel: "provider_not_configured",
+      channel: "fcm_push",
       payload: {
+        title: "Police-station arrival",
         station_name: nearest.name,
         arrival_at: visit.arrival_at,
-        message: `The user has reached ${nearest.name}.`,
+        message: "Your trusted contact has checked in at " + nearest.name + ".",
       },
     })));
+    if (queueError) console.error("Could not queue station arrival alerts", queueError.message);
   }
 
+  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey);
+  if (pushDispatch.status === "accepted_by_fcm") {
+    await admin.from("station_visits").update({ notification_status: "sent" }).eq("id", visit.id);
+  }
   return json({
     matched: true,
     already_checked_in: false,
     station_name: nearest.name,
     arrival_at: visit.arrival_at,
     notifications_queued: contacts?.length ?? 0,
-    notification_delivery: "queued_not_sent",
+    notification_delivery: pushDispatch.status,
+    push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     departures_detected: departuresDetected,
   }, 201);
 });
