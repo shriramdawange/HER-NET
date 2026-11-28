@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/location_service.dart';
+import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -31,6 +32,15 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  Future<void> _signOut() async {
+    try {
+      await PushNotificationService.instance.unregisterCurrentDevice();
+    } catch (_) {
+      // Signing out must remain possible even if token cleanup is unavailable.
+    }
+    await Supabase.instance.client.auth.signOut();
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
@@ -55,7 +65,7 @@ class _ProfilePageState extends State<ProfilePage> {
         )),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          onPressed: () => Supabase.instance.client.auth.signOut(),
+          onPressed: _signOut,
           icon: const Icon(Icons.logout),
           label: const Text('Sign out'),
         ),
