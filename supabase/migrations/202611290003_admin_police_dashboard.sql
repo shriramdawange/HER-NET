@@ -327,3 +327,53 @@ begin
     alter publication supabase_realtime add table public.admin_audit_logs;
   end if;
 end $$;
+
+
+create or replace function private.log_police_station_audit()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_row public.police_stations;
+begin
+  if tg_op = 'DELETE' then v_row := old; else v_row := new; end if;
+  insert into public.admin_audit_logs(actor_user_id, action, entity_type, entity_id, station_id, details)
+  values (
+    (select auth.uid()), lower(tg_op), 'police_station', v_row.id, v_row.id,
+    jsonb_build_object(
+      'name', v_row.name, 'is_active', v_row.is_active, 'is_verified', v_row.is_verified,
+      'verification_source', v_row.verification_source, 'verified_at', v_row.verified_at,
+      'verified_by', v_row.verified_by
+    )
+  );
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+
+create or replace function private.log_responder_verification_audit()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_row public.responder_verifications;
+begin
+  if tg_op = 'DELETE' then v_row := old; else v_row := new; end if;
+  insert into public.admin_audit_logs(actor_user_id, action, entity_type, entity_id, station_id, details)
+  values (
+    (select auth.uid()), lower(tg_op), 'responder_verification', v_row.user_id, null,
+    jsonb_build_object('status', v_row.status, 'verified_at', v_row.verified_at, 'verified_by', v_row.verified_by)
+  );
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.log_police_station_audit() from public, anon, authenticated;
+revoke all on function private.log_responder_verification_audit() from public, anon, authenticated;
+
+drop trigger if exists audit_police_station_changes on public.police_stations;
+create trigger audit_police_station_changes after insert or update or delete
+on public.police_stations for each row execute function private.log_police_station_audit();
+
+drop trigger if exists audit_responder_verification_changes on public.responder_verifications;
+create trigger audit_responder_verification_changes after insert or update or delete
+on public.responder_verifications for each row execute function private.log_responder_verification_audit();
