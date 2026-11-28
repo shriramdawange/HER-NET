@@ -1,0 +1,275 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/location_service.dart';
+import '../../data/hernet_repository.dart';
+import '../contacts/contacts_page.dart';
+import '../profile/profile_page.dart';
+import '../responders/responders_page.dart';
+import '../stations/stations_page.dart';
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  final _repository = HerNetRepository();
+  final _location = LocationService();
+  StreamSubscription<Position>? _stationSubscription;
+  bool _stationAlertsEnabled = false;
+  bool _stationMonitorReady = false;
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStationPreference();
+  }
+
+  Future<void> _loadStationPreference() async {
+    try {
+      final profile = await _repository.getMyProfile();
+      final enabled = profile['station_alerts_enabled'] == true;
+      if (!mounted) return;
+      setState(() => _stationAlertsEnabled = enabled);
+      if (enabled) await _startStationMonitor();
+    } catch (_) {
+      // Dashboard stays available if profile loading fails.
+    }
+  }
+
+  Future<void> _toggleStationAlerts(bool enabled) async {
+    try {
+      if (enabled) await _location.currentPosition();
+      await _repository.updateStationAlerts(enabled);
+      if (!mounted) return;
+      setState(() => _stationAlertsEnabled = enabled);
+      if (enabled) {
+        await _startStationMonitor();
+      } else {
+        await _stopStationMonitor();
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _startStationMonitor() async {
+    if (_stationSubscription != null) return;
+    try {
+      await _location.currentPosition();
+      _stationSubscription = _location.foregroundPositions().listen((position) async {
+        if (position.accuracy > 150) return;
+        try {
+          await _repository.checkPoliceStationArrival(position);
+          if (mounted && !_stationMonitorReady) setState(() => _stationMonitorReady = true);
+        } catch (_) {
+          // A later location event retries the check.
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _stationMonitorReady = false);
+    }
+  }
+
+  Future<void> _stopStationMonitor() async {
+    await _stationSubscription?.cancel();
+    _stationSubscription = null;
+    if (mounted) setState(() => _stationMonitorReady = false);
+  }
+
+  @override
+  void dispose() {
+    _stationSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      _Overview(
+        stationAlertsEnabled: _stationAlertsEnabled,
+        monitorReady: _stationMonitorReady,
+        onStationAlertsChanged: _toggleStationAlerts,
+      ),
+      const RespondersPage(),
+      const ContactsPage(),
+      const StationsPage(),
+      const ProfilePage(),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: () async {
+              await _stopStationMonitor();
+              await Supabase.instance.client.auth.signOut();
+            },
+            icon: const Icon(Icons.logout_rounded),
+          ),
+        ],
+      ),
+      body: IndexedStack(index: _tab, children: pages),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (value) => setState(() => _tab = value),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.shield_outlined), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.volunteer_activism_outlined), label: 'Respond'),
+          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Circle'),
+          NavigationDestination(icon: Icon(Icons.local_police_outlined), label: 'Stations'),
+          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
+        ],
+      ),
+    );
+  }
+}
+
+class _Overview extends StatelessWidget {
+  const _Overview({
+    required this.stationAlertsEnabled,
+    required this.monitorReady,
+    required this.onStationAlertsChanged,
+  });
+  final bool stationAlertsEnabled;
+  final bool monitorReady;
+  final ValueChanged<bool> onStationAlertsChanged;
+
+  Future<void> _startEmergency(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Start emergency session?'),
+        content: const Text(
+          'HER-NET will create an incident and queue alerts for configured contacts. '
+          'This prototype does not dispatch police or guarantee delivery.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Start SOS')),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 16),
+          Expanded(child: Text('Getting your location and creating the incident…')),
+        ]),
+      ),
+    );
+    try {
+      final position = await LocationService().currentPosition();
+      final result = await HerNetRepository().startEmergency(position);
+      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (!context.mounted) return;
+      final id = result['incident_id']?.toString() ?? 'created';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Emergency session created: $id. Use official emergency services as needed.')),
+      );
+    } catch (error) {
+      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+    children: [
+      Text('Your safety network',
+        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      const Text('One session. Trusted people. Coordinated help.'),
+      const SizedBox(height: 22),
+      Card(
+        color: const Color(0xFFFFECF5),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(children: [
+            const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
+            const SizedBox(height: 8),
+            Text('Need help right now?',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            const Text('Start an emergency session and share your location with authorized participants.',
+              textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            SizedBox(width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62862)),
+                onPressed: () => _startEmergency(context),
+                icon: const Icon(Icons.warning_amber_rounded),
+                label: const Text('ACTIVATE SOS'),
+              )),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 16),
+      Card(
+        child: SwitchListTile(
+          value: stationAlertsEnabled,
+          onChanged: onStationAlertsChanged,
+          title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(stationAlertsEnabled
+            ? (monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
+            : 'Opt in to notify your safety circle when you reach a verified police station.'),
+          secondary: const Icon(Icons.local_police_outlined, color: Color(0xFFD94691)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      const _InfoCard(
+        icon: Icons.verified_user_outlined,
+        title: 'Verified responders',
+        description: 'Responders must be approved by an operator. Accepting a request is logged.',
+      ),
+      const SizedBox(height: 10),
+      const _InfoCard(
+        icon: Icons.lock_outline,
+        title: 'Your location stays private',
+        description: 'Nearby users receive an approximate alert. Exact location is returned only after authorized acceptance.',
+      ),
+      const SizedBox(height: 10),
+      const _InfoCard(
+        icon: Icons.call_outlined,
+        title: 'Keep official help available',
+        description: 'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
+      ),
+    ],
+  );
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.icon, required this.title, required this.description});
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      contentPadding: const EdgeInsets.all(16),
+      leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text(description)),
+    ),
+  );
+}
