@@ -7,37 +7,27 @@ const corsHeaders = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-
 const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) => {
   const rad = (v: number) => (v * Math.PI) / 180;
   const dLat = rad(bLat - aLat);
   const dLng = rad(bLng - aLng);
-  const h = Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
-
 async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string) {
   const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
   if (!secret) return { status: "queued_not_sent", accepted_by_fcm: 0 };
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: {
-        apikey: anonKey,
-        Authorization: "Bearer " + serviceKey,
-        "x-hernet-dispatch-secret": secret,
-      },
+      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret },
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       console.error("Push dispatcher returned", response.status, result.error ?? "unknown_error");
       return { status: "queued_not_sent", accepted_by_fcm: 0 };
     }
-    return {
-      status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance",
-      accepted_by_fcm: Number(result.accepted_by_fcm ?? 0),
-    };
+    return { status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance", accepted_by_fcm: Number(result.accepted_by_fcm ?? 0) };
   } catch (error) {
     console.error("Push dispatcher could not be reached", error);
     return { status: "queued_not_sent", accepted_by_fcm: 0 };
@@ -47,81 +37,49 @@ async function dispatchPushQueue(url: string, anonKey: string, serviceKey: strin
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anonKey || !serviceKey) return json({ error: "Server is not configured" }, 500);
-
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  const authorization = req.headers.get("Authorization") ?? "";
+  const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
   if (!token) return json({ error: "Authentication required" }, 401);
-  const authClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: "Bearer " + token } },
-  });
+  const authClient = createClient(url, anonKey, { global: { headers: { Authorization: "Bearer " + token } } });
   const { data: authData, error: authError } = await authClient.auth.getUser(token);
   if (authError || !authData.user) return json({ error: "Invalid session" }, 401);
-
   const body = await req.json().catch(() => null);
   const latitude = Number(body?.latitude);
   const longitude = Number(body?.longitude);
   const accuracy = Number(body?.accuracy_m ?? 0);
   const trigger = String(body?.trigger ?? "manual_sos");
-  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-      !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
     return json({ error: "Valid latitude and longitude are required" }, 400);
   }
-
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const userId = authData.user.id;
-  const { data: incident, error: insertError } = await admin
-    .from("emergency_sessions")
-    .insert({
-      user_id: userId,
-      latitude,
-      longitude,
-      accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
-      trigger_type: trigger.slice(0, 40),
-    })
-    .select("id, started_at, status")
-    .single();
+  const { data: incident, error: insertError } = await admin.from("emergency_sessions").insert({
+    user_id: userId, latitude, longitude, accuracy_m: Number.isFinite(accuracy) ? accuracy : null, trigger_type: trigger.slice(0, 40),
+  }).select("id, started_at, status").single();
   if (insertError || !incident) return json({ error: "Could not create emergency session" }, 500);
-
-  await admin.from("incident_events").insert({
-    emergency_id: incident.id,
-    actor_user_id: userId,
-    event_type: "emergency_activated",
-    details: { trigger },
-  });
+  await admin.from("incident_events").insert({ emergency_id: incident.id, actor_user_id: userId, event_type: "emergency_activated", details: { trigger } });
 
   const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
     .select("id").eq("user_id", userId).eq("notify_on_sos", true);
   if (contactsError) console.error("Could not read SOS contacts", contactsError.message);
   if (contacts?.length) {
     const { error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
-      user_id: userId,
-      contact_id: contact.id,
-      event_type: "emergency_sos",
-      channel: "fcm_push",
-      payload: {
-        title: "HER-NET SOS alert",
-        incident_id: incident.id,
-        message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates.",
-      },
+      user_id: userId, contact_id: contact.id, event_type: "emergency_sos", channel: "fcm_push",
+      payload: { title: "HER-NET SOS alert", incident_id: incident.id, message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates." },
     })));
     if (queueError) console.error("Could not queue family push alerts", queueError.message);
   }
 
-  const { data: presences } = await admin.from("responder_presence")
-    .select("user_id, last_latitude, last_longitude")
-    .eq("is_available", true)
-    .not("last_latitude", "is", null)
-    .not("last_longitude", "is", null)
-    .limit(500);
+  const { data: presences } = await admin.from("responder_presence").select("user_id, last_latitude, last_longitude")
+    .eq("is_available", true).not("last_latitude", "is", null).not("last_longitude", "is", null).limit(500);
   const candidates: Array<{ user_id: string; meters: number }> = [];
   for (const presence of presences ?? []) {
     if (presence.user_id === userId) continue;
-    const { data: verification } = await admin.from("responder_verifications")
-      .select("status").eq("user_id", presence.user_id).maybeSingle();
+    const { data: verification } = await admin.from("responder_verifications").select("status").eq("user_id", presence.user_id).maybeSingle();
     if (verification?.status !== "approved") continue;
     const meters = distanceMeters(latitude, longitude, presence.last_latitude, presence.last_longitude);
     if (meters <= 5000) candidates.push({ user_id: presence.user_id, meters });
@@ -129,50 +87,28 @@ Deno.serve(async (req) => {
   candidates.sort((a, b) => a.meters - b.meters);
   let radius = 500;
   let selected = candidates.filter((candidate) => candidate.meters <= radius);
-  if (selected.length < 3) {
-    radius = 2000;
-    selected = candidates.filter((candidate) => candidate.meters <= radius);
-  }
-  if (selected.length < 5) {
-    radius = 5000;
-    selected = candidates;
-  }
+  if (selected.length < 3) { radius = 2000; selected = candidates.filter((candidate) => candidate.meters <= radius); }
+  if (selected.length < 5) { radius = 5000; selected = candidates; }
   selected = selected.slice(0, 50);
   if (selected.length) {
     const { error: offerError } = await admin.from("responder_offers").insert(selected.map((candidate) => ({
-      emergency_id: incident.id,
-      responder_id: candidate.user_id,
-      approximate_distance_m: Math.round(candidate.meters),
+      emergency_id: incident.id, responder_id: candidate.user_id, approximate_distance_m: Math.round(candidate.meters),
     })));
     if (offerError) {
       console.error("Responder offer insert failed", offerError.message);
     } else {
       const { error: responderQueueError } = await admin.from("notification_outbox").insert(selected.map((candidate) => ({
-        user_id: candidate.user_id,
-        contact_id: null,
-        event_type: "nearby_responder_offer",
-        channel: "fcm_push",
-        payload: {
-          title: "Emergency nearby",
-          incident_id: incident.id,
-          approximate_distance_m: Math.round(candidate.meters),
-          message: "An approved responder has received a nearby safety request. Open HER-NET to review.",
-        },
+        user_id: candidate.user_id, contact_id: null, event_type: "nearby_responder_offer", channel: "fcm_push",
+        payload: { title: "Emergency nearby", incident_id: incident.id, approximate_distance_m: Math.round(candidate.meters), message: "An approved responder has received a nearby safety request. Open HER-NET to review." },
       })));
       if (responderQueueError) console.error("Responder push queue insert failed", responderQueueError.message);
     }
   }
-
   const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey);
   return json({
-    incident_id: incident.id,
-    status: incident.status,
-    responders_offered: selected.length,
-    responder_radius_m: radius,
-    responder_notifications_queued: selected.length,
-    contact_notifications_queued: contacts?.length ?? 0,
-    push_dispatch: pushDispatch.status,
-    push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
+    incident_id: incident.id, status: incident.status, responders_offered: selected.length, responder_radius_m: radius,
+    responder_notifications_queued: selected.length, contact_notifications_queued: contacts?.length ?? 0,
+    push_dispatch: pushDispatch.status, push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     police_dispatch: "not_configured",
   }, 201);
 });
