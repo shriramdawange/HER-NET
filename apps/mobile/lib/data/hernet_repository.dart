@@ -103,8 +103,8 @@ class HerNetRepository {
     return Map<String, dynamic>.from(response.data as Map);
   }
   Future<List<Map<String, dynamic>>> getStations() async {
-    final rows = await _client.from('police_stations').select('id, name, city, region, arrival_radius_m')
-        .eq('is_active', true).order('name').limit(100);
+    final rows = await _client.from('police_stations').select('id, name, city, region, arrival_radius_m, is_verified')
+        .eq('is_active', true).eq('is_verified', true).order('name').limit(100);
     return List<Map<String, dynamic>>.from(rows);
   }
   Future<List<Map<String, dynamic>>> getMyStationVisits() async {
