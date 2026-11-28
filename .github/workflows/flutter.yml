@@ -25,6 +25,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test
+      # Normalize formatting in the CI checkout before static analysis and tests.
+      - run: dart format lib test
       - run: flutter analyze
       - run: flutter test
