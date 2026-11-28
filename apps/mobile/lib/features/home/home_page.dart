@@ -53,9 +53,13 @@ class _HomePageState extends State<HomePage> {
         await _stopStationMonitor();
       }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
     }
   }
 
@@ -63,11 +67,15 @@ class _HomePageState extends State<HomePage> {
     if (_stationSubscription != null) return;
     try {
       await _location.currentPosition();
-      _stationSubscription = _location.foregroundPositions().listen((position) async {
+      _stationSubscription = _location.foregroundPositions().listen((
+        position,
+      ) async {
         if (position.accuracy > 150) return;
         try {
           await _repository.checkPoliceStationArrival(position);
-          if (mounted && !_stationMonitorReady) setState(() => _stationMonitorReady = true);
+          if (mounted && !_stationMonitorReady) {
+            setState(() => _stationMonitorReady = true);
+          }
         } catch (_) {}
       });
     } catch (_) {
@@ -102,7 +110,10 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text(
+          'HER-NET',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         actions: [
           IconButton(
             tooltip: 'Sign out',
@@ -119,11 +130,26 @@ class _HomePageState extends State<HomePage> {
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.shield_outlined), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.volunteer_activism_outlined), label: 'Respond'),
-          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Circle'),
-          NavigationDestination(icon: Icon(Icons.local_police_outlined), label: 'Stations'),
-          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
+          NavigationDestination(
+            icon: Icon(Icons.shield_outlined),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.volunteer_activism_outlined),
+            label: 'Respond',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            label: 'Circle',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.local_police_outlined),
+            label: 'Stations',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            label: 'Profile',
+          ),
         ],
       ),
     );
@@ -163,13 +189,17 @@ class _OverviewState extends State<_Overview> {
       final session = await _repository.getMyActiveSession();
       if (!mounted || session == null) return;
       setState(() => _activeIncidentId = session['id']?.toString());
-      if (_activeIncidentId != null) _startIncidentLocationStream(_activeIncidentId!);
+      if (_activeIncidentId != null) {
+        _startIncidentLocationStream(_activeIncidentId!);
+      }
     } catch (_) {}
   }
 
   void _startIncidentLocationStream(String incidentId) {
     _incidentSubscription?.cancel();
-    _incidentSubscription = _location.foregroundPositions().listen((position) async {
+    _incidentSubscription = _location.foregroundPositions().listen((
+      position,
+    ) async {
       if (position.accuracy > 200) return;
       try {
         await _repository.updateEmergencyLocation(incidentId, position);
@@ -190,8 +220,14 @@ class _OverviewState extends State<_Overview> {
           'This prototype does not dispatch police or guarantee message delivery.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Start SOS')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Start SOS'),
+          ),
         ],
       ),
     );
@@ -201,11 +237,19 @@ class _OverviewState extends State<_Overview> {
       context: context,
       barrierDismissible: false,
       builder: (_) => const AlertDialog(
-        content: Row(children: [
-          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 16),
-          Expanded(child: Text('Getting your location and creating the incident…')),
-        ]),
+        content: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 16),
+            Expanded(
+              child: Text('Getting your location and creating the incident…'),
+            ),
+          ],
+        ),
       ),
     );
     try {
@@ -213,22 +257,33 @@ class _OverviewState extends State<_Overview> {
       final result = await _repository.startEmergency(position);
       final incidentId = result['incident_id']?.toString();
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (incidentId == null) throw Exception('The server did not return an incident ID.');
-      if (!mounted) return;
+      if (incidentId == null) {
+        throw Exception('The server did not return an incident ID.');
+      }
+      // `mounted` (State) and `context.mounted` (this method's context) differ
+      // across the async gap; guard both before touching context.
+      if (!mounted || !context.mounted) return;
       setState(() {
         _activeIncidentId = incidentId;
         _starting = false;
       });
       _startIncidentLocationStream(incidentId);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.')),
+        SnackBar(
+          content: Text(
+            'Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.',
+          ),
+        ),
       );
     } catch (error) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (!mounted) return;
+      // Guard `context.mounted`, not just State `mounted`, before using context.
+      if (!mounted || !context.mounted) return;
       setState(() => _starting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
       );
     }
   }
@@ -240,10 +295,18 @@ class _OverviewState extends State<_Overview> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm you are safe'),
-        content: const Text('Close this emergency session? This stops the live location updates.'),
+        content: const Text(
+          'Close this emergency session? This stops the live location updates.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep active')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text("I'm safe")),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep active'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("I'm safe"),
+          ),
         ],
       ),
     );
@@ -258,11 +321,15 @@ class _OverviewState extends State<_Overview> {
         _activeIncidentId = null;
         _closing = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Emergency session closed.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Emergency session closed.')),
+      );
     } catch (error) {
       if (mounted) {
         setState(() => _closing = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -277,8 +344,12 @@ class _OverviewState extends State<_Overview> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
     children: [
-      Text('Your safety network',
-        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      Text(
+        'Your safety network',
+        style: Theme.of(
+          context,
+        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      ),
       const SizedBox(height: 6),
       const Text('One session. Trusted people. Coordinated help.'),
       const SizedBox(height: 22),
@@ -286,73 +357,120 @@ class _OverviewState extends State<_Overview> {
         color: const Color(0xFFFFECF5),
         child: Padding(
           padding: const EdgeInsets.all(22),
-          child: Column(children: [
-            const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
-            const SizedBox(height: 8),
-            Text('Need help right now?',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            const Text('Start an emergency session and share your location with authorized participants.',
-              textAlign: TextAlign.center),
-            const SizedBox(height: 18),
-            if (_activeIncidentId == null)
-              SizedBox(width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62862)),
-                  onPressed: _starting ? null : () => _startEmergency(context),
-                  icon: const Icon(Icons.warning_amber_rounded),
-                  label: Text(_starting ? 'CREATING SESSION…' : 'ACTIVATE SOS'),
-                ))
-            else ...[
-              const Text('Emergency session active. Location updates continue while the app is open.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFC62862))),
+          child: Column(
+            children: [
+              const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
               const SizedBox(height: 8),
-              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
-              const SizedBox(height: 12),
-              SizedBox(width: double.infinity,
-                child: FilledButton(
-                  onPressed: _closing ? null : _closeEmergency,
-                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
-                )),
+              Text(
+                'Need help right now?',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Start an emergency session and share your location with authorized participants.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              if (_activeIncidentId == null)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFC62862),
+                    ),
+                    onPressed: _starting
+                        ? null
+                        : () => _startEmergency(context),
+                    icon: const Icon(Icons.warning_amber_rounded),
+                    label: Text(
+                      _starting ? 'CREATING SESSION…' : 'ACTIVATE SOS',
+                    ),
+                  ),
+                )
+              else ...[
+                const Text(
+                  'Emergency session active. Location updates continue while the app is open.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFC62862),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Incident: ${_activeIncidentId!}',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _closing ? null : _closeEmergency,
+                    child: Text(
+                      _closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION",
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ]),
+          ),
         ),
       ),
       const SizedBox(height: 16),
-      Card(child: SwitchListTile(
-        value: widget.stationAlertsEnabled,
-        onChanged: widget.onStationAlertsChanged,
-        title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(widget.stationAlertsEnabled
-          ? (widget.monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
-          : 'Opt in to notify your safety circle when you reach a verified police station.'),
-        secondary: const Icon(Icons.local_police_outlined, color: Color(0xFFD94691)),
-      )),
+      Card(
+        child: SwitchListTile(
+          value: widget.stationAlertsEnabled,
+          onChanged: widget.onStationAlertsChanged,
+          title: const Text(
+            'Police-station arrival alerts',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            widget.stationAlertsEnabled
+                ? (widget.monitorReady
+                      ? 'Foreground location monitoring is active.'
+                      : 'Waiting for a reliable location fix.')
+                : 'Opt in to notify your safety circle when you reach a verified police station.',
+          ),
+          secondary: const Icon(
+            Icons.local_police_outlined,
+            color: Color(0xFFD94691),
+          ),
+        ),
+      ),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.verified_user_outlined,
         title: 'Verified responders',
-        description: 'Responders must be approved by an operator. Accepting a request is logged.',
+        description:
+            'Responders must be approved by an operator. Accepting a request is logged.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.lock_outline,
         title: 'Your location stays private',
-        description: 'Nearby users receive an approximate alert. Exact location is returned only after authorized acceptance.',
+        description:
+            'Nearby users receive an approximate alert. Exact location is returned only after authorized acceptance.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.call_outlined,
         title: 'Keep official help available',
-        description: 'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
+        description:
+            'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
       ),
     ],
   );
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.icon, required this.title, required this.description});
+  const _InfoCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
   final IconData icon;
   final String title;
   final String description;
@@ -363,7 +481,10 @@ class _InfoCard extends StatelessWidget {
       contentPadding: const EdgeInsets.all(16),
       leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text(description)),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Text(description),
+      ),
     ),
   );
 }

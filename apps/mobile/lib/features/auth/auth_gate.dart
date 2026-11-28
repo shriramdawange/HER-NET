@@ -30,18 +30,25 @@ class _ConfigurationScreen extends StatelessWidget {
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.shield_moon_outlined, size: 58, color: Color(0xFFD94691)),
-          const SizedBox(height: 16),
-          Text('HER-NET', style: Theme.of(context).textTheme.headlineMedium),
-          const SizedBox(height: 12),
-          const Text(
-            'Connect a dedicated Supabase project to enable sign-in and safety services. '
-            'Pass SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY using --dart-define. '
-            'Never place a service-role key in the mobile app.',
-            textAlign: TextAlign.center,
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.shield_moon_outlined,
+              size: 58,
+              color: Color(0xFFD94691),
+            ),
+            const SizedBox(height: 16),
+            Text('HER-NET', style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 12),
+            const Text(
+              'Connect a dedicated Supabase project to enable sign-in and safety services. '
+              'Pass SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY using --dart-define. '
+              'Never place a service-role key in the mobile app.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -70,7 +77,8 @@ class _AuthScreenState extends State<_AuthScreen> {
   }
 
   Future<void> _submit() async {
-    if (_email.text.trim().isEmpty || _password.text.isEmpty ||
+    if (_email.text.trim().isEmpty ||
+        _password.text.isEmpty ||
         (_signUp && _name.text.trim().isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Complete all required fields.')),
@@ -88,7 +96,11 @@ class _AuthScreenState extends State<_AuthScreen> {
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Account created. Check your email if confirmation is enabled.')),
+            const SnackBar(
+              content: Text(
+                'Account created. Check your email if confirmation is enabled.',
+              ),
+            ),
           );
         }
       } else {
@@ -98,13 +110,19 @@ class _AuthScreenState extends State<_AuthScreen> {
         );
       }
     } on AuthException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Something went wrong. Please try again.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Something went wrong. Please try again.'),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -118,46 +136,82 @@ class _AuthScreenState extends State<_AuthScreen> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Icon(Icons.shield_moon_outlined, size: 58, color: Color(0xFFD94691)),
-              const SizedBox(height: 12),
-              Text('HER-NET', textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('People Around. Safety Within.', textAlign: TextAlign.center),
-              const SizedBox(height: 34),
-              Text(_signUp ? 'Create your account' : 'Welcome back',
-                style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 18),
-              if (_signUp) ...[
-                TextField(controller: _name, textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Full name')),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.shield_moon_outlined,
+                  size: 58,
+                  color: Color(0xFFD94691),
+                ),
                 const SizedBox(height: 12),
+                Text(
+                  'HER-NET',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'People Around. Safety Within.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 34),
+                Text(
+                  _signUp ? 'Create your account' : 'Welcome back',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 18),
+                if (_signUp) ...[
+                  TextField(
+                    controller: _name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'Full name'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  decoration: const InputDecoration(labelText: 'Email address'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.password],
+                  decoration: const InputDecoration(labelText: 'Password'),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  child: Text(
+                    _busy
+                        ? 'Please wait…'
+                        : (_signUp ? 'Create account' : 'Sign in'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _signUp = !_signUp),
+                  child: Text(
+                    _signUp
+                        ? 'Already have an account? Sign in'
+                        : 'New to HER-NET? Create an account',
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'HER-NET is a support network prototype, not an emergency service. '
+                  'Keep official emergency contacts available.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54, fontSize: 12),
+                ),
               ],
-              TextField(controller: _email, keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                decoration: const InputDecoration(labelText: 'Email address')),
-              const SizedBox(height: 12),
-              TextField(controller: _password, obscureText: true,
-                autofillHints: const [AutofillHints.password],
-                decoration: const InputDecoration(labelText: 'Password')),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: _busy ? null : _submit,
-                child: Text(_busy ? 'Please wait…' : (_signUp ? 'Create account' : 'Sign in')),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => setState(() => _signUp = !_signUp),
-                child: Text(_signUp ? 'Already have an account? Sign in' : 'New to HER-NET? Create an account'),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'HER-NET is a support network prototype, not an emergency service. '
-                'Keep official emergency contacts available.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.black54, fontSize: 12),
-              ),
-            ]),
+            ),
           ),
         ),
       ),

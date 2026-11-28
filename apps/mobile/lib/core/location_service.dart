@@ -10,7 +10,9 @@ class LocationService {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      throw Exception('Location permission is required for this safety feature.');
+      throw Exception(
+        'Location permission is required for this safety feature.',
+      );
     }
     return Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(

@@ -34,7 +34,8 @@ class PushNotificationService {
 
       _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
         final title = message.notification?.title ?? 'HER-NET safety update';
-        final body = message.notification?.body ??
+        final body =
+            message.notification?.body ??
             'Open HER-NET to review the latest safety update.';
         scaffoldMessengerKey.currentState?.showSnackBar(
           SnackBar(
@@ -44,25 +45,34 @@ class PushNotificationService {
         );
       });
 
-      _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
+        message,
+      ) {
         final title = message.notification?.title ?? 'Safety update';
         scaffoldMessengerKey.currentState?.showSnackBar(
-          SnackBar(content: Text('$title — open HER-NET to review the update.')),
+          SnackBar(
+            content: Text('$title — open HER-NET to review the update.'),
+          ),
         );
       });
 
-      _tokenRefreshSubscription =
-          FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-        unawaited(_saveToken(token));
-      });
+      // NOTE: `onTokenRefresh`, not `onRegistered`. The backend sends FCM
+      // registration tokens to FCM v1 `messages:send`; `onRegistered` emits a
+      // Firebase Installation ID (FID), which would break delivery. The API is
+      // deprecated upstream but functional. Revisit when FCM accepts FIDs.
+      // ignore: deprecated_member_use
+      _tokenRefreshSubscription = FirebaseMessaging.instance.onTokenRefresh
+          .listen((token) {
+            unawaited(_saveToken(token));
+          });
 
       _initialized = true;
-      _authSubscription =
-          Supabase.instance.client.auth.onAuthStateChange.listen((state) {
-        if (state.session != null) {
-          unawaited(_registerCurrentDevice());
-        }
-      });
+      _authSubscription = Supabase.instance.client.auth.onAuthStateChange
+          .listen((state) {
+            if (state.session != null) {
+              unawaited(_registerCurrentDevice());
+            }
+          });
 
       if (Supabase.instance.client.auth.currentUser != null) {
         await _registerCurrentDevice();
@@ -85,6 +95,9 @@ class PushNotificationService {
           settings.authorizationStatus != AuthorizationStatus.provisional) {
         return;
       }
+      // `getToken`, not `register()` + `onRegistered`: a FCM registration
+      // token is required, not a Firebase Installation ID. Deprecated but stable.
+      // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
       await _saveToken(token);
@@ -96,16 +109,13 @@ class PushNotificationService {
   Future<void> _saveToken(String token) async {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null || token.isEmpty) return;
-    await Supabase.instance.client.from('device_push_tokens').upsert(
-      {
-        'user_id': user.id,
-        'token': token,
-        'platform': 'android',
-        'is_active': true,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      onConflict: 'user_id,token',
-    );
+    await Supabase.instance.client.from('device_push_tokens').upsert({
+      'user_id': user.id,
+      'token': token,
+      'platform': 'android',
+      'is_active': true,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,token');
   }
 
   Future<void> unregisterCurrentDevice() async {
@@ -113,6 +123,10 @@ class PushNotificationService {
     try {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return;
+      // `getToken`, not `register()` + `onRegistered`: match the FCM
+      // registration token stored at registration, not a Firebase Installation
+      // ID. Deprecated but stable.
+      // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
       await Supabase.instance.client

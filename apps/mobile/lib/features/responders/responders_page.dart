@@ -59,7 +59,9 @@ class _RespondersPageState extends State<RespondersPage> {
     try {
       final result = await _repository.acceptResponderOffer(id);
       if (!mounted) return;
-      final incident = Map<String, dynamic>.from(result['incident'] as Map? ?? {});
+      final incident = Map<String, dynamic>.from(
+        result['incident'] as Map? ?? {},
+      );
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
@@ -69,64 +71,109 @@ class _RespondersPageState extends State<RespondersPage> {
             'Authorized location: ${incident['latitude'] ?? 'not returned'} / ${incident['longitude'] ?? 'not returned'}. '
             'Follow official instructions and do not approach if unsafe.',
           ),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
         ),
       );
       if (mounted) setState(_reload);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
       if (mounted) setState(_reload);
     }
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
+  Widget build(
+    BuildContext context,
+  ) => FutureBuilder<List<Map<String, dynamic>>>(
     future: _offers,
     builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-      if (snapshot.hasError) return Center(child: Text('Could not load requests: ${snapshot.error}'));
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return Center(
+          child: Text('Could not load requests: ${snapshot.error}'),
+        );
+      }
       final offers = snapshot.data ?? [];
-      if (offers.isEmpty) return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.volunteer_activism_outlined, size: 48, color: Color(0xFFD94691)),
-            SizedBox(height: 12),
-            Text('No nearby requests', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            SizedBox(height: 8),
-            Text('Only approved responders with availability enabled can receive emergency offers.',
-              textAlign: TextAlign.center),
-          ]),
-        ),
-      );
+      if (offers.isEmpty) {
+        return const Center(
+          child: Padding(
+            padding: EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.volunteer_activism_outlined,
+                  size: 48,
+                  color: Color(0xFFD94691),
+                ),
+                SizedBox(height: 12),
+                Text(
+                  'No nearby requests',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Only approved responders with availability enabled can receive emergency offers.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return ListView.separated(
         padding: const EdgeInsets.all(18),
         itemCount: offers.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           final offer = offers[index];
-          final distance = ((offer['approximate_distance_m'] as num?)?.toDouble() ?? 0).round();
+          final distance =
+              ((offer['approximate_distance_m'] as num?)?.toDouble() ?? 0)
+                  .round();
           return Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Row(children: [
-                  Icon(Icons.crisis_alert, color: Color(0xFFD94691)),
-                  SizedBox(width: 8),
-                  Text('Emergency nearby', style: TextStyle(fontWeight: FontWeight.w800)),
-                ]),
-                const SizedBox(height: 8),
-                Text('Approximate distance: ${distance} m'),
-                const SizedBox(height: 12),
-                SizedBox(width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => _accept(offer['id'].toString()),
-                    child: const Text('ACCEPT & HELP'),
-                  )),
-                const SizedBox(height: 6),
-                const Text('Exact location is shared only after acceptance is authorized.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54)),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.crisis_alert, color: Color(0xFFD94691)),
+                      SizedBox(width: 8),
+                      Text(
+                        'Emergency nearby',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Approximate distance: $distance m'),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => _accept(offer['id'].toString()),
+                      child: const Text('ACCEPT & HELP'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Exact location is shared only after acceptance is authorized.',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
+              ),
             ),
           );
         },
