@@ -68,7 +68,7 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       incidentIds.length
         ? supabase.from("responder_offers").select("emergency_id,status").in("emergency_id", incidentIds)
         : Promise.resolve({ data: [], error: null }),
-      supabase.from("police_stations").select("id,name,city,region").eq("is_active", true).order("name"),
+      supabase.from("police_stations").select("id,name,city,region,latitude,longitude").eq("is_active", true).eq("is_verified", true).order("name"),
     ]);
 
     if (assignmentResult.error) throw assignmentResult.error;
