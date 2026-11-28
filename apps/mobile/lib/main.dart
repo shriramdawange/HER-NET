@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app.dart';
+import 'core/push_notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +22,9 @@ Future<void> main() async {
       publishableKey: publishableKey,
       authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce),
     );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await PushNotificationService.instance.initialize();
+    }
   }
   runApp(HerNetApp(isConfigured: configured));
 }
