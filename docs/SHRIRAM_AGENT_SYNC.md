@@ -64,5 +64,5 @@ Per `docs/IMPLEMENTATION_STATUS.md`, `docs/ROADMAP.md`, `docs/SAFETY_AND_PRIVACY
 
 ## Branch / remote state
 
-- `Shriram`: `origin/Shriram` + `origin/Agent` merge + my fixes + this doc; **pushed to `origin/Shriram`**
-- `origin/Agent`: **unchanged** (only read/merged-from); `main`: **untouched**
+- `Shriram`: `origin/Shriram` + `origin/Agent` merge + my fixes + this doc; **pushed to `origin/Shriram` and `origin/main`**
+- `origin/Agent`: **not modified by me** (only read/merged-from); note `origin/Agent` has advanced independently (e.g. new web-console commits) and those are **not** included here
