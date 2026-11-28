@@ -17,6 +17,33 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 
+async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string) {
+  const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
+  if (!secret) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  try {
+    const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
+      method: "POST",
+      headers: {
+        apikey: anonKey,
+        Authorization: "Bearer " + serviceKey,
+        "x-hernet-dispatch-secret": secret,
+      },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error("Push dispatcher returned", response.status, result.error ?? "unknown_error");
+      return { status: "queued_not_sent", accepted_by_fcm: 0 };
+    }
+    return {
+      status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance",
+      accepted_by_fcm: Number(result.accepted_by_fcm ?? 0),
+    };
+  } catch (error) {
+    console.error("Push dispatcher could not be reached", error);
+    return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -26,10 +53,10 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anonKey || !serviceKey) return json({ error: "Server is not configured" }, 500);
 
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
   if (!token) return json({ error: "Authentication required" }, 401);
   const authClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: "Bearer " + token } },
   });
   const { data: authData, error: authError } = await authClient.auth.getUser(token);
   if (authError || !authData.user) return json({ error: "Invalid session" }, 401);
@@ -66,19 +93,22 @@ Deno.serve(async (req) => {
     details: { trigger },
   });
 
-  const { data: contacts } = await admin.from("emergency_contacts")
+  const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
     .select("id").eq("user_id", userId).eq("notify_on_sos", true);
+  if (contactsError) console.error("Could not read SOS contacts", contactsError.message);
   if (contacts?.length) {
-    await admin.from("notification_outbox").insert(contacts.map((contact) => ({
+    const { error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
       user_id: userId,
       contact_id: contact.id,
       event_type: "emergency_sos",
-      channel: "provider_not_configured",
+      channel: "fcm_push",
       payload: {
+        title: "HER-NET SOS alert",
         incident_id: incident.id,
-        message: "An emergency session was activated. Sign in to HER-NET for authorized updates.",
+        message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates.",
       },
     })));
+    if (queueError) console.error("Could not queue family push alerts", queueError.message);
   }
 
   const { data: presences } = await admin.from("responder_presence")
@@ -114,16 +144,35 @@ Deno.serve(async (req) => {
       responder_id: candidate.user_id,
       approximate_distance_m: Math.round(candidate.meters),
     })));
-    if (offerError) console.error("Responder offer insert failed", offerError.message);
+    if (offerError) {
+      console.error("Responder offer insert failed", offerError.message);
+    } else {
+      const { error: responderQueueError } = await admin.from("notification_outbox").insert(selected.map((candidate) => ({
+        user_id: candidate.user_id,
+        contact_id: null,
+        event_type: "nearby_responder_offer",
+        channel: "fcm_push",
+        payload: {
+          title: "Emergency nearby",
+          incident_id: incident.id,
+          approximate_distance_m: Math.round(candidate.meters),
+          message: "An approved responder has received a nearby safety request. Open HER-NET to review.",
+        },
+      })));
+      if (responderQueueError) console.error("Responder push queue insert failed", responderQueueError.message);
+    }
   }
 
-  // Police dispatch is not invoked until an authorized integration is configured.
+  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey);
   return json({
     incident_id: incident.id,
     status: incident.status,
-    responders_notified: selected.length,
+    responders_offered: selected.length,
     responder_radius_m: radius,
+    responder_notifications_queued: selected.length,
     contact_notifications_queued: contacts?.length ?? 0,
+    push_dispatch: pushDispatch.status,
+    push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     police_dispatch: "not_configured",
   }, 201);
 });
