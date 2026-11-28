@@ -11,7 +11,7 @@ type Person = {
   last_sign_in_at: string | null;
   email_confirmed: boolean;
 };
-type Station = { id:string; name:string; city:string|null; region:string|null; latitude:number; longitude:number; arrival_radius_m:number; emergency_phone:string|null; is_active:boolean };
+type Station = { id:string; name:string; city:string|null; region:string|null; latitude:number; longitude:number; arrival_radius_m:number; emergency_phone:string|null; is_active:boolean; is_verified:boolean; verification_source:string|null; verified_at:string|null };
 type Membership = { user_id:string; role:string; station_id:string|null; is_active:boolean };
 
 const formatDate = (value:string|null) => value ? new Date(value).toLocaleString() : "Never";
@@ -37,7 +37,7 @@ export function UserAccessPage() {
     const [directory,membershipResult,stationResult] = await Promise.all([
       supabase.functions.invoke("admin-user-directory",{body:{page:1,per_page:200,search}}),
       supabase.from("admin_memberships").select("user_id,role,station_id,is_active"),
-      supabase.from("police_stations").select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active").order("name"),
+      supabase.from("police_stations").select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active,is_verified,verification_source,verified_at").order("name"),
     ]);
     if (directory.error) setError(directory.error.message);
     else setUsers((directory.data?.users ?? []) as Person[]);
@@ -239,7 +239,7 @@ export function StationDirectoryPage() {
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState<string|null>(null);
   const [message,setMessage] = useState<string|null>(null);
-  const [form,setForm] = useState({name:"",city:"Chhatrapati Sambhajinagar",region:"Maharashtra",latitude:"",longitude:"",radius:"150",phone:""});
+  const [form,setForm] = useState({name:"",city:"Chhatrapati Sambhajinagar",region:"Maharashtra",latitude:"",longitude:"",radius:"150",phone:"",source:""});
 
   const reload = useCallback(async()=>{
     const {data,error:loadError}=await supabase.from("police_stations")
@@ -252,20 +252,42 @@ export function StationDirectoryPage() {
 
   const createStation = async()=>{
     const lat=Number(form.latitude),lng=Number(form.longitude),radius=Number(form.radius);
-    if(!form.name.trim() || !Number.isFinite(lat)||!Number.isFinite(lng)||!Number.isInteger(radius)||radius<50||radius>500){
-      setError("Enter a name, valid coordinates, and an arrival radius between 50 and 500 metres.");return;
+    if(!form.name.trim() || !form.source.trim() || !Number.isFinite(lat)||!Number.isFinite(lng)||lat < -90 || lat > 90 || lng < -180 || lng > 180 || !Number.isInteger(radius)||radius<50||radius>500){
+      setError("Enter the official station name, an authoritative verification source, valid coordinates, and a radius between 50 and 500 metres.");return;
     }
     setSaving(true);setError(null);setMessage(null);
     const {error:insertError}=await supabase.from("police_stations").insert({
       name:form.name.trim(),city:form.city.trim()||null,region:form.region.trim()||null,
       latitude:lat,longitude:lng,arrival_radius_m:radius,
-      emergency_phone:form.phone.trim()||null,is_active:true,
+      emergency_phone:form.phone.trim()||null,
+      verification_source:form.source.trim(),
+      is_active:false,
+      is_verified:false,
+      verified_at:null,
+      verified_by:null,
     });
     if(insertError)setError(insertError.message);
-    else {setMessage("Station record added. Verify its source and coordinates before enabling arrival checks.");setForm({...form,name:"",latitude:"",longitude:"",phone:""});await reload();}
+    else {setMessage("Station saved as pending. It cannot be used for assignment or arrival checks until verified.");setForm({...form,name:"",latitude:"",longitude:"",phone:"",source:""});await reload();}
+    setSaving(false);
+  };
+  const verifyStation = async(station:Station)=>{
+    if(!station.verification_source?.trim()){
+      setError("A source reference is required before verifying this station.");
+      return;
+    }
+    setSaving(true);setError(null);setMessage(null);
+    const {data:{user}}=await supabase.auth.getUser();
+    const {error:updateError}=await supabase.from("police_stations").update({
+      is_verified:true,is_active:true,verified_at:new Date().toISOString(),verified_by:user?.id ?? null,
+    }).eq("id",station.id);
+    if(updateError)setError(updateError.message);else {setMessage("Station verified and activated. The verification action is recorded in the station record.");await reload();}
     setSaving(false);
   };
   const toggleStation = async(station:Station)=>{
+    if(!station.is_verified){
+      setError("Verify the official source and coordinates before activation.");
+      return;
+    }
     const {error:updateError}=await supabase.from("police_stations").update({is_active:!station.is_active}).eq("id",station.id);
     if(updateError)setError(updateError.message);else await reload();
   };
@@ -279,13 +301,15 @@ export function StationDirectoryPage() {
         <section className="panel">
           <div className="panel-header"><div><div className="panel-title">Station directory</div><div className="panel-subtitle">{stations.length} station records</div></div><button className="button button-secondary" onClick={()=>void reload()}>Refresh</button></div>
           <div className="table-wrap">
-            <table className="data-table"><thead><tr><th>Station</th><th>Coordinates</th><th>Arrival radius</th><th>Status</th><th>Action</th></tr></thead>
+            <table className="data-table"><thead><tr><th>Station</th><th>Coordinates</th><th>Arrival radius</th><th>Verification / status</th><th>Action</th></tr></thead>
               <tbody>{loading?<tr><td colSpan={5}>Loading station directory…</td></tr>:stations.map(station=><tr key={station.id}>
-                <td><div className="table-primary">{station.name}</div><div className="table-secondary">{[station.city,station.region].filter(Boolean).join(", ")}</div></td>
+                <td><div className="table-primary">{station.name}</div><div className="table-secondary">{[station.city,station.region].filter(Boolean).join(", ")}<br />{station.verification_source ?? "No source reference"}</div></td>
                 <td>{station.latitude.toFixed(5)}, {station.longitude.toFixed(5)}</td>
                 <td>{station.arrival_radius_m} m</td>
-                <td><span className={"status-badge "+(station.is_active?"resolved":"cancelled")}>{station.is_active?"Active":"Inactive"}</span></td>
-                <td><button className="button button-secondary" onClick={()=>void toggleStation(station)}>{station.is_active?"Disable":"Activate"}</button></td>
+                <td><span className={"status-badge "+(station.is_verified?(station.is_active?"resolved":"acknowledged"):"cancelled")}>{station.is_verified?(station.is_active?"Verified · active":"Verified · inactive"):"Pending verification"}</span>{station.verified_at&&<div className="table-secondary">Verified {formatDate(station.verified_at)}</div>}</td>
+                <td>{station.is_verified
+                  ? <button className="button button-secondary" onClick={()=>void toggleStation(station)}>{station.is_active?"Disable":"Activate"}</button>
+                  : <button className="button button-primary" disabled={saving} onClick={()=>void verifyStation(station)}>{saving?"Saving…":"Verify & activate"}</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -295,6 +319,7 @@ export function StationDirectoryPage() {
           <div className="panel-header"><div><div className="panel-title">Add a station</div><div className="panel-subtitle">Coordinates must come from an authorised source</div></div></div>
           <div className="management-form">
             <div className="form-field"><label className="field-label">Official station name</label><input className="field" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Police Station name" /></div>
+            <div className="form-field"><label className="field-label">Official source / verification reference</label><input className="field" value={form.source} onChange={e=>setForm({...form,source:e.target.value})} placeholder="Official police directory URL or document reference" /></div>
             <div className="form-grid">
               <div className="form-field"><label className="field-label">City / District</label><input className="field" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} /></div>
               <div className="form-field"><label className="field-label">State</label><input className="field" value={form.region} onChange={e=>setForm({...form,region:e.target.value})} /></div>
@@ -303,7 +328,8 @@ export function StationDirectoryPage() {
               <div className="form-field"><label className="field-label">Arrival radius (m)</label><input className="field" type="number" min="50" max="500" value={form.radius} onChange={e=>setForm({...form,radius:e.target.value})} /></div>
               <div className="form-field"><label className="field-label">Official phone (optional)</label><input className="field" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} /></div>
             </div>
-            <button className="button button-primary button-full" disabled={saving} onClick={()=>void createStation()}>{saving?"Saving…":"Add station record"}</button>
+            <button className="button button-primary button-full" disabled={saving} onClick={()=>void createStation()}>{saving?"Saving…":"Add pending station record"}</button>
+            <div className="role-note">New records start pending and inactive. Only verified, active stations appear in responder assignment and station-arrival detection.</div>
           </div>
         </section>
       </div>
