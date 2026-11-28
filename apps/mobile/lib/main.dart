@@ -4,15 +4,20 @@ import 'app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-  const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  const supabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: 'https://gdqpwnhqvfebxaihkmfm.supabase.co',
+  );
+  const publishableKey = String.fromEnvironment(
+    'SUPABASE_PUBLISHABLE_KEY',
+    defaultValue: 'sb_publishable_Lw-p8mW-r6nyJv0tLKv6bg_wwUOC9Vt',
+  );
   final configured = supabaseUrl.startsWith('https://') &&
-      publishableKey.isNotEmpty &&
-      !publishableKey.contains('REPLACE_ME');
+      publishableKey.startsWith('sb_publishable_');
   if (configured) {
     await Supabase.initialize(
       url: supabaseUrl,
-      anonKey: publishableKey,
+      publishableKey: publishableKey,
       authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce),
     );
   }
