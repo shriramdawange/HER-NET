@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
   const { data: profile } = await admin.from("profiles").select("station_alerts_enabled").eq("id", userId).single();
   if (profile?.station_alerts_enabled !== true) return json({ matched: false, reason: "station_alerts_disabled" }, 403);
   const { data: stations, error: stationError } = await admin.from("police_stations")
-    .select("id, name, latitude, longitude, arrival_radius_m").eq("is_active", true).limit(1000);
+    .select("id, name, latitude, longitude, arrival_radius_m").eq("is_active", true).eq("is_verified", true).limit(1000);
   if (stationError) return json({ error: "Station directory unavailable" }, 500);
   const { data: openVisits } = await admin.from("station_visits")
     .select("id, station_id, police_stations(latitude, longitude, arrival_radius_m)")
