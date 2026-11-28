@@ -24,3 +24,13 @@ supabase/.branches/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Next.js / Node
+node_modules/
+.next/
+out/
+.turbo/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
