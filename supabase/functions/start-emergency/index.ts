@@ -14,13 +14,14 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
-async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string) {
+async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string, outboxIds: string[]) {
   const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  if (!secret) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  if (!secret || outboxIds.length === 0) return { status: "queued_not_sent", accepted_by_fcm: 0 };
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret },
+      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret, "Content-Type": "application/json" },
+      body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -63,15 +64,17 @@ Deno.serve(async (req) => {
   if (insertError || !incident) return json({ error: "Could not create emergency session" }, 500);
   await admin.from("incident_events").insert({ emergency_id: incident.id, actor_user_id: userId, event_type: "emergency_activated", details: { trigger } });
 
+  const pushOutboxIds: string[] = [];
   const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
     .select("id").eq("user_id", userId).eq("notify_on_sos", true);
   if (contactsError) console.error("Could not read SOS contacts", contactsError.message);
   if (contacts?.length) {
-    const { error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
+    const { data: familyRows, error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
       user_id: userId, contact_id: contact.id, event_type: "emergency_sos", channel: "fcm_push",
       payload: { title: "HER-NET SOS alert", incident_id: incident.id, message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates." },
-    })));
+    }))).select("id");
     if (queueError) console.error("Could not queue family push alerts", queueError.message);
+    if (familyRows) pushOutboxIds.push(...familyRows.map((row) => String(row.id)));
   }
 
   const { data: presences } = await admin.from("responder_presence").select("user_id, last_latitude, last_longitude")
@@ -97,14 +100,15 @@ Deno.serve(async (req) => {
     if (offerError) {
       console.error("Responder offer insert failed", offerError.message);
     } else {
-      const { error: responderQueueError } = await admin.from("notification_outbox").insert(selected.map((candidate) => ({
+      const { data: responderRows, error: responderQueueError } = await admin.from("notification_outbox").insert(selected.map((candidate) => ({
         user_id: candidate.user_id, contact_id: null, event_type: "nearby_responder_offer", channel: "fcm_push",
         payload: { title: "Emergency nearby", incident_id: incident.id, approximate_distance_m: Math.round(candidate.meters), message: "An approved responder has received a nearby safety request. Open HER-NET to review." },
-      })));
+      }))).select("id");
       if (responderQueueError) console.error("Responder push queue insert failed", responderQueueError.message);
+      if (responderRows) pushOutboxIds.push(...responderRows.map((row) => String(row.id)));
     }
   }
-  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey);
+  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
   return json({
     incident_id: incident.id, status: incident.status, responders_offered: selected.length, responder_radius_m: radius,
     responder_notifications_queued: selected.length, contact_notifications_queued: contacts?.length ?? 0,
