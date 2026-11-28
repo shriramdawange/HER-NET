@@ -336,12 +336,12 @@ export function LiveCommandCenter({ role, stationId }: Props) {
         <div className="panel">
           <div className="panel-header"><div><div className="panel-title">Live incident map</div><div className="panel-subtitle">Only incidents visible to your station scope are plotted</div></div><span className="realtime-label">LIVE</span></div>
           <div className="map-frame">
-            <IncidentMap incidents={activeIncidents} selectedId={selectedId} onSelect={setSelectedId} />
+            <IncidentMap incidents={activeIncidents} stations={stations} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
           <div className="map-legend">
             <span className="legend-item"><span className="legend-dot" />Active SOS</span>
             <span className="legend-item"><span className="legend-dot assigned" />Responder assigned</span>
-            <span className="legend-item"><span className="legend-dot resolved" />Resolved</span>
+            <span className="legend-item"><span className="legend-dot resolved" />Resolved</span><span className="legend-item"><span className="legend-dot" style={{background:"#8a75aa"}} />Police station</span>
           </div>
           <div className="panel-body" style={{borderTop:"1px solid var(--line)"}}>
             <div className="panel-title">Your operating scope</div>
