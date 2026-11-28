@@ -243,7 +243,7 @@ export function StationDirectoryPage() {
 
   const reload = useCallback(async()=>{
     const {data,error:loadError}=await supabase.from("police_stations")
-      .select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active")
+      .select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active,is_verified,verification_source,verified_at")
       .order("name");
     if(loadError)setError(loadError.message);else setStations((data??[]) as Station[]);
     setLoading(false);
