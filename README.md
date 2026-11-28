@@ -2,9 +2,9 @@
 
 **People Around. Safety Within.**
 
-HER-NET is a Flutter-based women's safety and community emergency response platform. It coordinates a person requesting help, their trusted contacts, approved responders and authorized authorities through one Emergency Session.
+HER-NET is a Flutter-based women's safety and community emergency response platform. It coordinates a person requesting help, their trusted contacts, approved responders and authorised station personnel through one Emergency Session.
 
-> This is a development MVP foundation, not a certified emergency service. It must not be relied on as the sole means of seeking help. In India, call 112 for immediate assistance.
+> HER-NET is a development MVP and controlled-pilot prototype, not a certified emergency service. It must not be relied on as the sole means of seeking help. In India, call 112 for immediate assistance.
 
 ## Repository branches
 
@@ -12,35 +12,66 @@ HER-NET is a Flutter-based women's safety and community emergency response platf
 - `Shriram` — founder/owner development branch
 - `Agent` — AI implementation branch
 
+## Applications
+
+- **Mobile app:** `apps/mobile` — Flutter Android client for users, trusted contacts and responders.
+- **Police web console:** `apps/web` — responsive Next.js console for super-admin and station-scoped police roles. It shares the same Supabase project and realtime data with the Flutter app.
+
 ## Current implementation
 
-- Flutter app with Supabase email/password authentication
-- Safety Circle contact management
-- SOS incident creation
-- Approved responder matching and Accept & Help
+- Flutter email/password authentication and user profiles
+- Safety Circle contact management, with linked HER-NET account IDs for in-app push
+- SOS emergency-session creation and foreground location updates
+- Approved responder matching, offers and Accept & Help flow
 - Exact location release only after the responder is authenticated, approved and owns the accepted offer
-- Opt-in police-station arrival alert events
-- Supabase migration, RLS policies and Edge Function source
-- Flutter CI workflow
+- Firebase Cloud Messaging Android token registration and secure server-side push-dispatch code
+- Opt-in police-station arrival checks against verified, active station records
+- Role-scoped police console: super-admin, police admin and police officer
+- Live incident queue, incident map, station assignment, acknowledgement and resolution status
+- Super-admin user-access, responder-review, police-station directory and audit views
+- Supabase RLS, scoped memberships, station assignment policies and audit triggers
+- Flutter and web CI workflows
 
 ## Important limitations
 
-- Edge Functions and migrations are source files only until deployed to a dedicated Supabase project.
-- The police station directory starts empty and needs verified data.
-- Station-arrival monitoring is foreground-only in this MVP.
-- Notification events are queued in the database; SMS/push delivery provider is not configured.
-- No direct police-control-room integration is configured.
-- Shake-to-SOS, recording, evidence upload, live incident tracking, safe close, voice calls and admin dashboards remain unfinished.
+- The police console is an incident-coordination workspace, **not** a police computer-aided dispatch system. It does not automatically alert a police control room or dispatch officers.
+- The first super-admin must be bootstrapped by the project owner. No account receives police/super-admin privileges through public signup.
+- The police station directory currently contains no verified station records. Add only officially sourced records; new records start pending/inactive.
+- Station-arrival monitoring in the mobile MVP is foreground-only.
+- FCM can reach registered HER-NET app devices with active push tokens. Phone-only contacts need a separate SMS provider; SMS delivery is not configured.
+- FCM service-account credentials and dispatcher secrets must be configured securely in Supabase Edge Function secrets before push sending is activated.
+- No government police data-sharing agreement, official station coverage process, police CAD integration, background geofencing, identity-verification operation or production field validation is configured.
+- Shake-to-SOS, recording/evidence upload and background location monitoring remain future work.
 
-See `docs/IMPLEMENTATION_STATUS.md`, `docs/SAFETY_AND_PRIVACY.md` and `docs/ROADMAP.md`.
+See:
+- `docs/IMPLEMENTATION_STATUS.md`
+- `docs/SAFETY_AND_PRIVACY.md`
+- `docs/ROADMAP.md`
+- `docs/ADMIN_DASHBOARD.md`
 
-## Local run
+## Local development
+
+### Flutter app
 
 ```powershell
 cd apps/mobile
-flutter create --platforms=android,ios .
+flutter create --platforms=android,ios --org in.gensolutions --project-name her_net .
+Copy-Item google-services.json android/app/google-services.json
 flutter pub get
 flutter run --dart-define=SUPABASE_URL=https://PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-Never commit service-role keys, private API credentials, police credentials, personal location trails or real incident evidence.
+The Android application ID must be `in.gensolutions.her_net` to match Firebase.
+
+### Police web console
+
+```powershell
+cd apps/web
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
+
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. The first-super-admin bootstrap steps are in `docs/ADMIN_DASHBOARD.md`.
+
+Never commit service-role keys, private API credentials, police credentials, personal location trails or real incident evidence. Never expose Supabase service-role credentials to Flutter or browser code.
