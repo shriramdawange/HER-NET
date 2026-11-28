@@ -27,4 +27,6 @@ export type PoliceStation = {
   name: string;
   city: string | null;
   region: string | null;
+  latitude: number;
+  longitude: number;
 };
