@@ -15,13 +15,14 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
-async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string) {
+async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string, outboxIds: string[]) {
   const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  if (!secret) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  if (!secret || outboxIds.length === 0) return { status: "queued_not_sent", accepted_by_fcm: 0 };
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret },
+      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret, "Content-Type": "application/json" },
+      body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -88,19 +89,21 @@ Deno.serve(async (req) => {
     user_id: userId, station_id: nearest.id, accuracy_m: Number.isFinite(accuracy) ? accuracy : null, notification_status: "queued",
   }).select("id, arrival_at").single();
   if (visitError || !visit) return json({ error: "Could not record station arrival" }, 500);
+  const pushOutboxIds: string[] = [];
   const { data: contacts } = await admin.from("emergency_contacts").select("id")
     .eq("user_id", userId).eq("notify_on_station_arrival", true);
   if (contacts?.length) {
-    const { error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
+    const { data: stationRows, error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
       user_id: userId, contact_id: contact.id, event_type: "police_station_arrival", channel: "fcm_push",
       payload: {
         title: "Police-station arrival", station_name: nearest.name, arrival_at: visit.arrival_at,
         message: "Your trusted contact has checked in at " + nearest.name + ".",
       },
-    })));
+    }))).select("id");
     if (queueError) console.error("Could not queue station arrival alerts", queueError.message);
+    if (stationRows) pushOutboxIds.push(...stationRows.map((row) => String(row.id)));
   }
-  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey);
+  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
   if (pushDispatch.status === "accepted_by_fcm") {
     await admin.from("station_visits").update({ notification_status: "sent" }).eq("id", visit.id);
   }
