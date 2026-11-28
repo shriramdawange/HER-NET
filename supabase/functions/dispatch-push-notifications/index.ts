@@ -113,9 +113,16 @@ Deno.serve(async (req) => {
   const projectId = Deno.env.get("FCM_PROJECT_ID") ?? serviceAccount.project_id;
   if (projectId !== serviceAccount.project_id) return json({ error: "FCM_PROJECT_ID does not match the service-account project." }, 503);
 
+  const requestBody = await req.json().catch(() => ({}));
+  const outboxIds = Array.isArray(requestBody?.outbox_ids)
+    ? requestBody.outbox_ids.filter((id: unknown): id is string => typeof id === "string" && id.length <= 36)
+    : [];
+  if (outboxIds.length === 0) return json({ processed: 0, accepted_by_fcm: 0, failed: 0, skipped: 0 });
+
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: rows, error } = await admin.from("notification_outbox")
     .select("id, user_id, contact_id, event_type, payload, attempt_count")
+    .in("id", outboxIds)
     .eq("status", "queued").eq("channel", "fcm_push")
     .order("created_at", { ascending: true }).limit(50);
   if (error) return json({ error: "Could not read notification queue." }, 500);
