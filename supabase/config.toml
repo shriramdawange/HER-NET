@@ -1,0 +1,10 @@
+project_id = "her-net"
+
+[functions.start-emergency]
+verify_jwt = true
+
+[functions.accept-responder]
+verify_jwt = true
+
+[functions.station-checkin]
+verify_jwt = true
