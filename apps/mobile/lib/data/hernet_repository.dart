@@ -75,6 +75,36 @@ class HerNetRepository {
     return Map<String, dynamic>.from(response.data as Map);
   }
 
+  Future<Map<String, dynamic>?> getMyActiveSession() async {
+    final row = await _client.from('emergency_sessions')
+        .select('id, status, started_at')
+        .eq('user_id', _userId)
+        .inFilter('status', ['active', 'responder_assigned'])
+        .order('started_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return row;
+  }
+
+  Future<void> updateEmergencyLocation(String incidentId, Position position) async {
+    await _client.functions.invoke('update-emergency-location', body: {
+      'incident_id': incidentId,
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+      'accuracy_m': position.accuracy,
+    });
+  }
+
+  Future<void> closeEmergency(String incidentId) async {
+    final response = await _client.functions.invoke('close-emergency', body: {
+      'incident_id': incidentId,
+      'outcome': 'resolved',
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Could not close the emergency session.');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getResponderOffers() async {
     final rows = await _client.from('responder_offers')
         .select('id, status, approximate_distance_m, created_at, expires_at')

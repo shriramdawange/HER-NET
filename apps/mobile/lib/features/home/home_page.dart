@@ -13,7 +13,6 @@ import '../stations/stations_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
-
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -39,9 +38,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() => _stationAlertsEnabled = enabled);
       if (enabled) await _startStationMonitor();
-    } catch (_) {
-      // Dashboard stays available if profile loading fails.
-    }
+    } catch (_) {}
   }
 
   Future<void> _toggleStationAlerts(bool enabled) async {
@@ -71,9 +68,7 @@ class _HomePageState extends State<HomePage> {
         try {
           await _repository.checkPoliceStationArrival(position);
           if (mounted && !_stationMonitorReady) setState(() => _stationMonitorReady = true);
-        } catch (_) {
-          // A later location event retries the check.
-        }
+        } catch (_) {}
       });
     } catch (_) {
       if (mounted) setState(() => _stationMonitorReady = false);
@@ -135,7 +130,7 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-class _Overview extends StatelessWidget {
+class _Overview extends StatefulWidget {
   const _Overview({
     required this.stationAlertsEnabled,
     required this.monitorReady,
@@ -145,14 +140,54 @@ class _Overview extends StatelessWidget {
   final bool monitorReady;
   final ValueChanged<bool> onStationAlertsChanged;
 
+  @override
+  State<_Overview> createState() => _OverviewState();
+}
+
+class _OverviewState extends State<_Overview> {
+  final _repository = HerNetRepository();
+  final _location = LocationService();
+  StreamSubscription<Position>? _incidentSubscription;
+  String? _activeIncidentId;
+  bool _starting = false;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreActiveSession();
+  }
+
+  Future<void> _restoreActiveSession() async {
+    try {
+      final session = await _repository.getMyActiveSession();
+      if (!mounted || session == null) return;
+      setState(() => _activeIncidentId = session['id']?.toString());
+      if (_activeIncidentId != null) _startIncidentLocationStream(_activeIncidentId!);
+    } catch (_) {}
+  }
+
+  void _startIncidentLocationStream(String incidentId) {
+    _incidentSubscription?.cancel();
+    _incidentSubscription = _location.foregroundPositions().listen((position) async {
+      if (position.accuracy > 200) return;
+      try {
+        await _repository.updateEmergencyLocation(incidentId, position);
+      } catch (_) {
+        // Keep the local session active; the next GPS event retries.
+      }
+    });
+  }
+
   Future<void> _startEmergency(BuildContext context) async {
+    if (_starting || _activeIncidentId != null) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Start emergency session?'),
         content: const Text(
           'HER-NET will create an incident and queue alerts for configured contacts. '
-          'This prototype does not dispatch police or guarantee delivery.',
+          'This prototype does not dispatch police or guarantee message delivery.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
@@ -161,7 +196,7 @@ class _Overview extends StatelessWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-
+    setState(() => _starting = true);
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -174,21 +209,68 @@ class _Overview extends StatelessWidget {
       ),
     );
     try {
-      final position = await LocationService().currentPosition();
-      final result = await HerNetRepository().startEmergency(position);
+      final position = await _location.currentPosition();
+      final result = await _repository.startEmergency(position);
+      final incidentId = result['incident_id']?.toString();
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (!context.mounted) return;
-      final id = result['incident_id']?.toString() ?? 'created';
+      if (incidentId == null) throw Exception('The server did not return an incident ID.');
+      if (!mounted) return;
+      setState(() {
+        _activeIncidentId = incidentId;
+        _starting = false;
+      });
+      _startIncidentLocationStream(incidentId);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Emergency session created: $id. Use official emergency services as needed.')),
+        SnackBar(content: Text('Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.')),
       );
     } catch (error) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (!context.mounted) return;
+      if (!mounted) return;
+      setState(() => _starting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
       );
     }
+  }
+
+  Future<void> _closeEmergency() async {
+    final incidentId = _activeIncidentId;
+    if (incidentId == null || _closing) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm you are safe'),
+        content: const Text('Close this emergency session? This stops the live location updates.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep active')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text("I'm safe")),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _closing = true);
+    try {
+      await _repository.closeEmergency(incidentId);
+      await _incidentSubscription?.cancel();
+      _incidentSubscription = null;
+      if (!mounted) return;
+      setState(() {
+        _activeIncidentId = null;
+        _closing = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Emergency session closed.')));
+    } catch (error) {
+      if (mounted) {
+        setState(() => _closing = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _incidentSubscription?.cancel();
+    super.dispose();
   }
 
   @override
@@ -213,28 +295,40 @@ class _Overview extends StatelessWidget {
             const Text('Start an emergency session and share your location with authorized participants.',
               textAlign: TextAlign.center),
             const SizedBox(height: 18),
-            SizedBox(width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62862)),
-                onPressed: () => _startEmergency(context),
-                icon: const Icon(Icons.warning_amber_rounded),
-                label: const Text('ACTIVATE SOS'),
-              )),
+            if (_activeIncidentId == null)
+              SizedBox(width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62862)),
+                  onPressed: _starting ? null : () => _startEmergency(context),
+                  icon: const Icon(Icons.warning_amber_rounded),
+                  label: Text(_starting ? 'CREATING SESSION…' : 'ACTIVATE SOS'),
+                ))
+            else ...[
+              const Text('Emergency session active. Location updates continue while the app is open.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFC62862))),
+              const SizedBox(height: 8),
+              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 12),
+              SizedBox(width: double.infinity,
+                child: FilledButton(
+                  onPressed: _closing ? null : _closeEmergency,
+                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
+                )),
+            ],
           ]),
         ),
       ),
       const SizedBox(height: 16),
-      Card(
-        child: SwitchListTile(
-          value: stationAlertsEnabled,
-          onChanged: onStationAlertsChanged,
-          title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(stationAlertsEnabled
-            ? (monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
-            : 'Opt in to notify your safety circle when you reach a verified police station.'),
-          secondary: const Icon(Icons.local_police_outlined, color: Color(0xFFD94691)),
-        ),
-      ),
+      Card(child: SwitchListTile(
+        value: widget.stationAlertsEnabled,
+        onChanged: widget.onStationAlertsChanged,
+        title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(widget.stationAlertsEnabled
+          ? (widget.monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
+          : 'Opt in to notify your safety circle when you reach a verified police station.'),
+        secondary: const Icon(Icons.local_police_outlined, color: Color(0xFFD94691)),
+      )),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.verified_user_outlined,

@@ -8,3 +8,12 @@ verify_jwt = true
 
 [functions.station-checkin]
 verify_jwt = true
+
+[functions.update-emergency-location]
+verify_jwt = true
+
+[functions.close-emergency]
+verify_jwt = true
+
+[functions.dispatch-notifications]
+verify_jwt = false
