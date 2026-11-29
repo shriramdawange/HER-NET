@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  if(error||!user.user) return json({error:"Authentication required"},401);
  const body=await req.json().catch(()=>({})),incidentId=String(body?.incident_id??"");
  const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
- let query=admin.from("incident_location_access").select("id,emergency_id,responder_user_id,requested_at,expires_at,status").eq("woman_user_id",user.user.id).eq("status","pending").gt("expires_at",new Date().toISOString()).order("requested_at");
+ let query=admin.from("incident_location_access").select("id,emergency_id,responder_user_id,requested_at,expires_at,status").eq("woman_user_id",user.user.id).in("status",["pending","approved"]).gt("expires_at",new Date().toISOString()).order("requested_at");
  if(incidentId) query=query.eq("emergency_id",incidentId);
  const {data:requests,error:queryError}=await query.limit(10);
  if(queryError) return json({error:"Could not load permission requests"},500);
