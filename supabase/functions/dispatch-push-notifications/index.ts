@@ -14,6 +14,15 @@ const base64Url = (bytes: Uint8Array) => {
 };
 const encodeJson = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
+function constantTimeEquals(expected: string, actual: string): boolean {
+  if (expected.length !== actual.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    difference |= expected.charCodeAt(index) ^ actual.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
 async function getFcmAccessToken(serviceAccount: ServiceAccount): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   if (cachedAccessToken && cachedAccessTokenExpiresAt > now + 120) return cachedAccessToken;
@@ -93,15 +102,16 @@ function safeData(eventType: string, payload: Record<string, unknown>): Record<s
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  const expectedSecret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  const providedSecret = req.headers.get("x-hernet-dispatch-secret");
-  if (!expectedSecret || !providedSecret || providedSecret !== expectedSecret) return json({ error: "Unauthorized" }, 401);
-
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const authorization = req.headers.get("authorization") ?? "";
+  const suppliedServiceKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
+  if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
+    return json({ error: "Unauthorized" }, 401);
+  }
   const rawServiceAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
-  if (!url || !serviceRoleKey || !rawServiceAccount) {
-    return json({ error: "FCM dispatcher is not configured. Add FCM_SERVICE_ACCOUNT_JSON and HER_NET_DISPATCH_SECRET." }, 503);
+  if (!url || !rawServiceAccount) {
+    return json({ error: "FCM dispatcher is not configured. Add FCM_SERVICE_ACCOUNT_JSON." }, 503);
   }
   let serviceAccount: ServiceAccount;
   try {
@@ -114,19 +124,25 @@ Deno.serve(async (req) => {
   if (projectId !== serviceAccount.project_id) return json({ error: "FCM_PROJECT_ID does not match the service-account project." }, 503);
 
   const requestBody = await req.json().catch(() => ({}));
-  const outboxIds = Array.isArray(requestBody?.outbox_ids)
+  const outboxIds: string[] = Array.isArray(requestBody?.outbox_ids)
     ? requestBody.outbox_ids.filter((id: unknown): id is string => typeof id === "string" && id.length <= 36)
     : [];
-  if (outboxIds.length === 0) return json({ processed: 0, accepted_by_fcm: 0, failed: 0, skipped: 0 });
 
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: rows, error } = await admin.from("notification_outbox")
+
+  // Process explicitly supplied `outbox_ids`. If NONE are supplied, SWEEP any
+  // stuck `queued` `fcm_push` rows (e.g. a previous dispatch failed or wasn't
+  // called) so alerts cannot remain stuck forever. Only `queued` rows are
+  // selected; already `sent`/`failed` rows are never re-sent. A sweep can be
+  // triggered server-side on a schedule; `outbox_ids`-scoped calls still work.
+  let query = admin.from("notification_outbox")
     .select("id, user_id, contact_id, event_type, payload, attempt_count")
-    .in("id", outboxIds)
     .eq("status", "queued").eq("channel", "fcm_push")
     .order("created_at", { ascending: true }).limit(50);
+  if (outboxIds.length > 0) query = query.in("id", outboxIds);
+  const { data: rows, error } = await query;
   if (error) return json({ error: "Could not read notification queue." }, 500);
-  if (!rows?.length) return json({ processed: 0, accepted_by_fcm: 0, failed: 0, skipped: 0 });
+  if (!rows?.length) return json({ processed: 0, accepted_by_fcm: 0, failed: 0, skipped: 0, sweep: outboxIds.length === 0 });
 
   let accessToken: string;
   try {
@@ -150,7 +166,7 @@ Deno.serve(async (req) => {
           status: "failed",
           attempt_count: Number(row.attempt_count ?? 0) + 1,
           last_error: "Trusted contact is not linked to a HER-NET account. FCM requires an installed, linked app account; SMS is separate.",
-          provider_status: "no_linked_app_account",
+          provider_status: "no_linked_app_account", last_attempt_at: new Date().toISOString(),
         }).eq("id", row.id);
         continue;
       }
@@ -165,7 +181,7 @@ Deno.serve(async (req) => {
         status: "failed",
         attempt_count: Number(row.attempt_count ?? 0) + 1,
         last_error: "No active FCM device is registered for this HER-NET account.",
-        provider_status: "no_active_device",
+        provider_status: "no_active_device", last_attempt_at: new Date().toISOString(),
       }).eq("id", row.id);
       continue;
     }
@@ -207,13 +223,13 @@ Deno.serve(async (req) => {
       accepted += 1;
       await admin.from("notification_outbox").update({
         status: "sent", channel: "fcm_push", provider_message_id: providerMessageId,
-        provider_status: "accepted_by_fcm", sent_at: new Date().toISOString(), last_error: null,
+        provider_status: "accepted_by_fcm", sent_at: new Date().toISOString(), last_attempt_at: new Date().toISOString(), last_error: null,
       }).eq("id", row.id);
     } else {
       failed += 1;
       await admin.from("notification_outbox").update({
         status: "failed", attempt_count: Number(row.attempt_count ?? 0) + 1,
-        provider_status: "rejected_by_fcm", last_error: lastError ?? "FCM did not accept the message.",
+        provider_status: "rejected_by_fcm", last_attempt_at: new Date().toISOString(), last_error: lastError ?? "FCM did not accept the message.",
       }).eq("id", row.id);
     }
   }
@@ -222,3 +238,4 @@ Deno.serve(async (req) => {
     delivery_note: "FCM acceptance is not proof that a device displayed or a person read the notification.",
   });
 });
+

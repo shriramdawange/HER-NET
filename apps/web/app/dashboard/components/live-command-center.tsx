@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Incident, PoliceStation, AdminRole } from "./types";
 
@@ -19,6 +19,20 @@ type TimelineEvent = {
   details: Record<string, unknown>;
 };
 
+type DeliveryRow = {
+  outbox_id: string;
+  incident_id: string;
+  event_type: string;
+  channel: string;
+  delivery_status: string;
+  provider_status: string | null;
+  attempt_count: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+  acknowledged_at: string | null;
+};
+
 const timeAgo = (value: string) => {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
   if (seconds < 60) return seconds + " sec ago";
@@ -29,13 +43,17 @@ const timeAgo = (value: string) => {
 
 const shortId = (id: string) => id.slice(0,8).toUpperCase();
 
-export function LiveCommandCenter({ role, stationId }: Props) {
+export function LiveCommandCenter({ role }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [incidents,setIncidents] = useState<Incident[]>([]);
   const [stations,setStations] = useState<PoliceStation[]>([]);
   const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
+  const [deliveryRows,setDeliveryRows] = useState<DeliveryRow[]>([]);
+  const [deliveryError,setDeliveryError] = useState<string | null>(null);
+  const [desktopPermission,setDesktopPermission] = useState<NotificationPermission>("default");
+  const knownActiveIncidentIds = useRef<Set<string> | null>(null);
   const [selectedId,setSelectedId] = useState<string | null>(null);
-  const [filter,setFilter] = useState("active");
+  const [filter,setFilter] = useState("all");
   const [stationChoice,setStationChoice] = useState("");
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState<string | null>(null);
@@ -76,9 +94,13 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     if (offerResult.error) throw offerResult.error;
     if (stationResult.error) throw stationResult.error;
 
-    const assignmentByIncident = new Map<string, any>();
+    type AssignmentRow = NonNullable<Incident["assignment"]> & {
+      emergency_id: string;
+      police_stations?: { name?: string; city?: string } | null;
+    };
+    const assignmentByIncident = new Map<string, AssignmentRow>();
     for (const assignment of assignmentResult.data ?? []) {
-      assignmentByIncident.set(assignment.emergency_id, assignment);
+      assignmentByIncident.set(assignment.emergency_id, assignment as unknown as AssignmentRow);
     }
     const profileByUser = new Map<string, string>();
     for (const profile of profileResult.data ?? []) {
@@ -111,26 +133,52 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       };
     });
 
+    const activeIds = new Set(mapped
+      .filter((incident) => ["active","responder_assigned"].includes(incident.status))
+      .map((incident) => incident.id));
+    const previouslyKnown = knownActiveIncidentIds.current;
+    if (previouslyKnown && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      const newlyActive = mapped.filter((incident) => activeIds.has(incident.id) && !previouslyKnown.has(incident.id));
+      if (newlyActive.length > 0) {
+        const firstIncidentId = newlyActive[0].id;
+        const alert = new Notification("HER-NET — Active emergency", {
+          body: newlyActive.length === 1
+            ? "A new safety request needs operator review. Open the operations console."
+            : `${newlyActive.length} new safety requests need operator review. Open the operations console.`,
+          tag: "hernet-emergency-" + newlyActive.map((incident) => incident.id).join("-"),
+          requireInteraction: true,
+        });
+        alert.onclick = () => {
+          window.focus();
+          setFilter("new");
+          setSelectedId(firstIncidentId);
+          alert.close();
+        };
+      }
+    }
+    knownActiveIncidentIds.current = activeIds;
+
     setIncidents(mapped);
     setStations((stationResult.data ?? []) as PoliceStation[]);
     setSelectedId((current) => current && mapped.some((item) => item.id === current)
       ? current
       : mapped[0]?.id ?? null);
+
+    const deliveryResult = await supabase.rpc("admin_notification_delivery_feed", { p_limit: 30 });
+    if (deliveryResult.error) {
+      setDeliveryError(deliveryResult.error.message);
+    } else {
+      setDeliveryError(null);
+      setDeliveryRows((deliveryResult.data ?? []) as DeliveryRow[]);
+    }
   },[supabase]);
 
-  const loadTimeline = useCallback(async (incidentId: string) => {
-    const { data, error: timelineError } = await supabase
-      .from("incident_events")
-      .select("id,event_type,created_at,details")
-      .eq("emergency_id",incidentId)
-      .order("created_at",{ascending:false})
-      .limit(12);
-    if (timelineError) {
-      setTimeline([]);
-      return;
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setDesktopPermission(Notification.permission);
     }
-    setTimeline((data ?? []) as TimelineEvent[]);
-  },[supabase]);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -146,6 +194,7 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     };
     void load();
 
+    const pollTimer = setInterval(() => { void load(); }, 15000);
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer);
@@ -159,32 +208,70 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       .subscribe((status) => {
         if (!alive) return;
         setConnected(status === "SUBSCRIBED");
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setError("Realtime is unavailable. The incident queue will continue refreshing every 15 seconds.");
+        }
       });
 
     return () => {
       alive = false;
       if (refreshTimer) clearTimeout(refreshTimer);
+      clearInterval(pollTimer);
       void supabase.removeChannel(channel);
     };
   },[refresh,supabase]);
 
   useEffect(() => {
-    if (selectedId) void loadTimeline(selectedId);
-    else setTimeline([]);
-  },[selectedId,loadTimeline]);
+    let cancelled = false;
+    async function run() {
+      if (!selectedId) {
+        if (!cancelled) setTimeline([]);
+        return;
+      }
+      const { data, error } = await supabase
+        .from("incident_events")
+        .select("id,event_type,created_at,details")
+        .eq("emergency_id", selectedId)
+        .order("created_at", { ascending: false })
+        .limit(12);
+      if (cancelled) return;
+      if (error) { setTimeline([]); return; }
+      setTimeline((data ?? []) as TimelineEvent[]);
+    }
+    void run();
+    return () => { cancelled = true; };
+  },[selectedId, supabase]);
 
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
   const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
-  const filtered = incidents.filter((incident) => {
-    if (filter === "active") return ["active","responder_assigned"].includes(incident.status);
-    if (filter === "unassigned") return !incident.assignment && ["active","responder_assigned"].includes(incident.status);
-    if (filter === "resolved") return ["resolved","cancelled"].includes(incident.status);
-    return true;
-  });
+  // Separate lifecycle buckets. `new` = active with no assignment; `acknowledged`/`assigned`
+  // track `incident_assignments.status`; `resolved` = emergency resolved/cancelled OR assignment resolved/cancelled.
+  const isActive = (i: Incident) => i.status === "active" || i.status === "responder_assigned";
+  const isNew = (i: Incident) => isActive(i) && !i.assignment;
+  const isAcknowledged = (i: Incident) => i.assignment?.status === "acknowledged";
+  const isAssigned = (i: Incident) => i.assignment?.status === "assigned";
+  const isResolved = (i: Incident) =>
+    i.status === "resolved" || i.status === "cancelled" ||
+    i.assignment?.status === "resolved" || i.assignment?.status === "cancelled";
+  const counts = {
+    new: incidents.filter(isNew).length,
+    acknowledged: incidents.filter(isAcknowledged).length,
+    assigned: incidents.filter(isAssigned).length,
+    resolved: incidents.filter(isResolved).length,
+  };
+  const filtered = incidents
+    .filter((incident) => {
+      if (filter === "new") return isNew(incident);
+      if (filter === "acknowledged") return isAcknowledged(incident);
+      if (filter === "assigned") return isAssigned(incident);
+      if (filter === "resolved") return isResolved(incident);
+      return true;
+    })
+    // Active emergencies impossible to miss: surface them first.
+    .sort((a, b) => Number(isActive(b)) - Number(isActive(a)));
   const resolvedToday = incidents.filter((incident) =>
     incident.status === "resolved" && new Date(incident.ended_at ?? incident.started_at).toDateString() === new Date().toDateString()
   ).length;
-  const assignedCount = incidents.filter((incident) => incident.assignment && incident.assignment.status !== "resolved").length;
   const responderCount = incidents.reduce((sum,incident) => sum + incident.respondersAccepted,0);
 
   const assign = async (incident: Incident) => {
@@ -235,6 +322,33 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     }
   };
 
+  const enableDesktopAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotice("This browser does not support desktop notifications.");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setDesktopPermission(permission);
+    setNotice(permission === "granted"
+      ? "Desktop emergency alerts are enabled for this browser."
+      : "Desktop alerts were not enabled. Allow notifications for this site in browser settings.");
+  };
+
+  const acknowledgeNotification = async (outboxId: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { error: ackError } = await supabase.rpc("admin_acknowledge_notification", { p_outbox_id: outboxId });
+      if (ackError) throw ackError;
+      setNotice("Notification acknowledged in the operations audit trail.");
+      await refresh();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not acknowledge this notification.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const statusLabel = (status:string) => status.replaceAll("_"," ");
   const locationText = (incident:Incident) => incident.latitude.toFixed(4) + ", " + incident.longitude.toFixed(4);
 
@@ -246,15 +360,35 @@ export function LiveCommandCenter({ role, stationId }: Props) {
           <h1>Command centre</h1>
           <p>Monitor safety sessions and coordinate station response from one live workspace.</p>
         </div>
-        <span className={"live-pill" + (connected ? "" : " offline")}><span />{connected ? "REALTIME CONNECTED" : "RECONNECTING"}</span>
+        <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => void enableDesktopAlerts()}
+            disabled={desktopPermission === "granted"}
+            title={desktopPermission === "denied" ? "Allow notifications for this site in browser settings" : undefined}
+          >
+            {desktopPermission === "granted" ? "Desktop alerts enabled" : desktopPermission === "denied" ? "Desktop alerts blocked" : "Enable desktop alerts"}
+          </button>
+          <span className={"live-pill" + (connected ? "" : " offline")}><span />{connected ? "REALTIME CONNECTED" : "RECONNECTING"}</span>
+        </div>
       </div>
 
       {error && <div className="form-error" style={{marginBottom:16}}>Data access error: {error}</div>}
       {notice && <div className="role-note" style={{marginBottom:16}}>{notice}</div>}
+      {activeIncidents.length > 0 && (
+        <div role="alert" aria-live="assertive" style={{marginBottom:16,padding:"16px 18px",borderRadius:14,border:"2px solid #cf3858",background:"#fff0f2",color:"#762338",display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,flexWrap:"wrap"}}>
+          <div>
+            <strong style={{display:"block",fontSize:16}}>ACTIVE EMERGENCY — ACTION REQUIRED</strong>
+            <span>{activeIncidents.length} active safety {activeIncidents.length === 1 ? "session needs" : "sessions need"} review. Acknowledge or assign each incident.</span>
+          </div>
+          <button className="button button-primary" onClick={() => setFilter("new")}>Review new alerts</button>
+        </div>
+      )}
 
-      <section className="stats-grid">
+      <section className="stats-grid" aria-live="polite" aria-label="Active emergency counts">
         <div className="stat-card alert"><div className="stat-top">Active safety sessions <span className="stat-icon">!</span></div><div className="stat-value">{activeIncidents.length}</div><div className="stat-note">Open incidents visible to your access scope</div></div>
-        <div className="stat-card warning"><div className="stat-top">Awaiting station action <span className="stat-icon">⌖</span></div><div className="stat-value">{incidents.filter((i) => !i.assignment && ["active","responder_assigned"].includes(i.status)).length}</div><div className="stat-note">Unassigned sessions for super-admin review</div></div>
+        <div className="stat-card warning"><div className="stat-top">Awaiting station action <span className="stat-icon">⌖</span></div><div className="stat-value">{counts.new}</div><div className="stat-note">New — unassigned active sessions</div></div>
         <div className="stat-card"><div className="stat-top">Responder acceptances <span className="stat-icon">◇</span></div><div className="stat-value">{responderCount}</div><div className="stat-note">Accepted offers in the latest 80 sessions</div></div>
         <div className="stat-card success"><div className="stat-top">Resolved today <span className="stat-icon">✓</span></div><div className="stat-value">{resolvedToday}</div><div className="stat-note">Sessions marked resolved today</div></div>
       </section>
@@ -265,7 +399,7 @@ export function LiveCommandCenter({ role, stationId }: Props) {
             <div><div className="panel-title">Incident queue</div><div className="panel-subtitle">{filtered.length} records · changes stream live</div></div>
             <div className="toolbar">
               <select className="select-field" style={{width:130}} value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="active">Active</option><option value="unassigned">Unassigned</option><option value="resolved">Resolved</option><option value="all">All sessions</option>
+                <option value="all">All sessions</option><option value="new">New</option><option value="acknowledged">Acknowledged</option><option value="assigned">Assigned</option><option value="resolved">Resolved</option>
               </select>
             </div>
           </div>
@@ -352,6 +486,35 @@ export function LiveCommandCenter({ role, stationId }: Props) {
         </div>
       </section>
       <div className="panel" style={{marginTop:16}}>
+        <div className="panel-header">
+          <div><div className="panel-title">Notification delivery & acknowledgement</div><div className="panel-subtitle">FCM provider acceptance is not proof that a recipient saw or read the alert.</div></div>
+          <button className="button button-secondary" onClick={() => void refresh()}>Refresh</button>
+        </div>
+        {deliveryError && <div className="form-error" style={{margin:16}}>Notification status unavailable: {deliveryError}</div>}
+        {!deliveryRows.length ? <div className="empty-state">No notification attempts are visible in your incident scope.</div> : (
+          <div className="incident-list">
+            {deliveryRows.map((row) => (
+              <div key={row.outbox_id} className="incident-row" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <span className={"incident-marker " + (row.delivery_status === "failed" ? "active" : row.delivery_status === "sent" ? "resolved" : "responder_assigned")} />
+                <div className="incident-main" style={{flex:1,minWidth:180}}>
+                  <strong className="incident-id">HN-{shortId(row.incident_id)}</strong>
+                  <div className="incident-description">{row.event_type.replaceAll("_"," ")} · {row.channel}</div>
+                  <div className="incident-meta">{row.provider_status ?? "awaiting_dispatch"} · {timeAgo(row.created_at)} · attempt {row.attempt_count}</div>
+                  {row.last_error && <div className="form-error" style={{marginTop:6}}>{row.last_error}</div>}
+                </div>
+                <div className="incident-side">
+                  <span className={"status-badge " + (row.delivery_status === "failed" ? "active" : row.delivery_status === "sent" ? "resolved" : "responder_assigned")}>{row.delivery_status}</span>
+                  <span className="incident-time">{row.acknowledged_at ? "Acknowledged" : "Awaiting operator acknowledgement"}</span>
+                </div>
+                {!row.acknowledged_at && row.delivery_status === "sent" && (
+                  <button className="button button-secondary" disabled={busy} onClick={() => void acknowledgeNotification(row.outbox_id)}>Acknowledge</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="panel" style={{marginTop:16}}>
         <div className="panel-header"><div><div className="panel-title">Operational integrity</div><div className="panel-subtitle">What this console does and does not represent</div></div><span className="status-badge assigned">PILOT CONSOLE</span></div>
         <div className="panel-body" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:14}}>
           <div className="detail-field"><span>Incident source</span><strong>HER-NET app sessions</strong></div>
@@ -363,3 +526,11 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     </>
   );
 }
+
+
+
+
+
+
+
+

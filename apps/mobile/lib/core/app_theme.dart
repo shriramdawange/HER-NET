@@ -47,7 +47,9 @@ abstract final class AppTheme {
           backgroundColor: brand,
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
         ),
       ),
     );

@@ -26,6 +26,8 @@ Deno.serve(async (req) => {
   const { data: rows, error } = await admin.from("notification_outbox")
     .select("id, event_type, payload, attempt_count, emergency_contacts(phone_e164)")
     .eq("status", "queued")
+    // Only process SMS-channel rows; never steal `fcm_push` rows owned by the FCM dispatcher.
+    .not("channel", "eq", "fcm_push")
     .order("created_at", { ascending: true })
     .limit(20);
   if (error) return json({ error: "Could not read notification queue" }, 500);

@@ -54,9 +54,13 @@ class _HomePageState extends State<HomePage> {
         await _stopStationMonitor();
       }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
     }
   }
 
@@ -64,11 +68,15 @@ class _HomePageState extends State<HomePage> {
     if (_stationSubscription != null) return;
     try {
       await _location.currentPosition();
-      _stationSubscription = _location.foregroundPositions().listen((position) async {
+      _stationSubscription = _location.foregroundPositions().listen((
+        position,
+      ) async {
         if (position.accuracy > 150) return;
         try {
           await _repository.checkPoliceStationArrival(position);
-          if (mounted && !_stationMonitorReady) setState(() => _stationMonitorReady = true);
+          if (mounted && !_stationMonitorReady) {
+            setState(() => _stationMonitorReady = true);
+          }
         } catch (_) {}
       });
     } catch (_) {
@@ -103,7 +111,10 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text(
+          'HER-NET',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         actions: [
           IconButton(
             tooltip: 'Sign out',
@@ -120,11 +131,26 @@ class _HomePageState extends State<HomePage> {
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.shield_outlined), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.volunteer_activism_outlined), label: 'Respond'),
-          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Circle'),
-          NavigationDestination(icon: Icon(Icons.local_police_outlined), label: 'Stations'),
-          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
+          NavigationDestination(
+            icon: Icon(Icons.shield_outlined),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.volunteer_activism_outlined),
+            label: 'Respond',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            label: 'Circle',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.local_police_outlined),
+            label: 'Stations',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            label: 'Profile',
+          ),
         ],
       ),
     );
@@ -177,7 +203,10 @@ class _OverviewState extends State<_Overview> {
 
   void _startConsentPolling() {
     _consentPollTimer?.cancel();
-    _consentPollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkLocationConsent());
+    _consentPollTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkLocationConsent(),
+    );
     _checkLocationConsent();
   }
 
@@ -190,9 +219,12 @@ class _OverviewState extends State<_Overview> {
       for (final request in requests) {
         final id = request['id']?.toString();
         if (id == null || !mounted) continue;
-        final responder = request['responder_name']?.toString() ?? 'A verified responder';
+        final responder =
+            request['responder_name']?.toString() ?? 'A verified responder';
         if (request['status'] == 'approved') {
-          if (_approvedConsentRequests[id] != responder) setState(() => _approvedConsentRequests[id] = responder);
+          if (_approvedConsentRequests[id] != responder) {
+            setState(() => _approvedConsentRequests[id] = responder);
+          }
           continue;
         }
         if (!_seenConsentRequests.add(id)) continue;
@@ -201,16 +233,29 @@ class _OverviewState extends State<_Overview> {
           barrierDismissible: false,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Share your live location?'),
-            content: Text('$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.'),
+            content: Text(
+              '$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.',
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
-              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow location')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Deny'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Allow location'),
+              ),
             ],
           ),
         );
         if (!mounted) return;
-        await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
-        if (allow == true && mounted) setState(() => _approvedConsentRequests[id] = responder);
+        await _repository.respondToLocationRequest(
+          id,
+          allow == true ? 'approve' : 'reject',
+        );
+        if (allow == true && mounted) {
+          setState(() => _approvedConsentRequests[id] = responder);
+        }
       }
     } catch (_) {
       // The next foreground poll retries; no coordinates are exposed on failure.
@@ -221,7 +266,9 @@ class _OverviewState extends State<_Overview> {
 
   void _startIncidentLocationStream(String incidentId) {
     _incidentSubscription?.cancel();
-    _incidentSubscription = _location.foregroundPositions().listen((position) async {
+    _incidentSubscription = _location.foregroundPositions().listen((
+      position,
+    ) async {
       if (position.accuracy > 200) return;
       try {
         await _repository.updateEmergencyLocation(incidentId, position);
@@ -242,8 +289,14 @@ class _OverviewState extends State<_Overview> {
           'This prototype does not dispatch police or guarantee message delivery.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Start SOS')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Start SOS'),
+          ),
         ],
       ),
     );
@@ -253,11 +306,19 @@ class _OverviewState extends State<_Overview> {
       context: context,
       barrierDismissible: false,
       builder: (_) => const AlertDialog(
-        content: Row(children: [
-          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 16),
-          Expanded(child: Text('Getting your location and creating the incident…')),
-        ]),
+        content: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 16),
+            Expanded(
+              child: Text('Getting your location and creating the incident…'),
+            ),
+          ],
+        ),
       ),
     );
     try {
@@ -265,23 +326,48 @@ class _OverviewState extends State<_Overview> {
       final result = await _repository.startEmergency(position);
       final incidentId = result['incident_id']?.toString();
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (incidentId == null) throw Exception('The server did not return an incident ID.');
-      if (!mounted) return;
+      if (incidentId == null) {
+        throw Exception('The server did not return an incident ID.');
+      }
+      // `mounted` (State) and `context.mounted` (this method's context) differ
+      // across the async gap; guard both before touching context.
+      if (!mounted || !context.mounted) return;
       setState(() {
         _activeIncidentId = incidentId;
         _starting = false;
       });
       _startIncidentLocationStream(incidentId);
       _startConsentPolling();
+      final pushStatus = result['push_dispatch']?.toString() ?? 'unknown';
+      final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
+      final pushError = result['push_dispatch_error']?.toString();
+      final dispatchMessage = switch (pushStatus) {
+        'accepted_by_fcm' =>
+          'FCM accepted $pushAccepted alert(s). Check the recipient devices to confirm they appear.',
+        'processed_no_acceptance' =>
+          'Emergency session created, but no recipient device accepted the push alert. Call your trusted contacts directly.',
+        'queued_not_sent' =>
+          'Emergency session created, but alert dispatch failed: ${pushError ?? 'unknown dispatch error'}. Call your trusted contacts directly.',
+        'no_recipients' =>
+          'Emergency session created, but no eligible push recipients were found. Link trusted HER-NET accounts or configure SMS.',
+        _ =>
+          'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
+      };
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.')),
+        SnackBar(
+          duration: const Duration(seconds: 10),
+          content: Text(dispatchMessage),
+        ),
       );
     } catch (error) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (!mounted) return;
+      // Guard `context.mounted`, not just State `mounted`, before using context.
+      if (!mounted || !context.mounted) return;
       setState(() => _starting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
       );
     }
   }
@@ -291,7 +377,11 @@ class _OverviewState extends State<_Overview> {
       await _repository.respondToLocationRequest(requestId, 'revoke');
       if (mounted) setState(() => _approvedConsentRequests.remove(requestId));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     }
   }
 
@@ -302,10 +392,18 @@ class _OverviewState extends State<_Overview> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm you are safe'),
-        content: const Text('Close this emergency session? This stops the live location updates.'),
+        content: const Text(
+          'Close this emergency session? This stops the live location updates.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep active')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text("I'm safe")),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep active'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("I'm safe"),
+          ),
         ],
       ),
     );
@@ -324,11 +422,15 @@ class _OverviewState extends State<_Overview> {
         _seenConsentRequests.clear();
         _closing = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Emergency session closed.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Emergency session closed.')),
+      );
     } catch (error) {
       if (mounted) {
         setState(() => _closing = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -344,90 +446,149 @@ class _OverviewState extends State<_Overview> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
     children: [
-      Text('Your safety network',
-        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      Text(
+        'Your safety network',
+        style: Theme.of(
+          context,
+        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      ),
       const SizedBox(height: 6),
       const Text('One session. Trusted people. Coordinated help.'),
       const SizedBox(height: 18),
       const CurrentLocationMap(height: 230),
       const SizedBox(height: 18),
+      if (_activeIncidentId == null)
+        Card(
+          color: const Color(0xFFFFECF5),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.sos_rounded,
+                  color: Color(0xFFD51F6D),
+                  size: 38,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Need help?',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'HER-NET will create an incident and queue alerts for configured contacts. '
+                  'This prototype does not dispatch police or guarantee message delivery.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _starting
+                        ? null
+                        : () => _startEmergency(context),
+                    child: Text(_starting ? 'Please wait…' : 'START SOS'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (_activeIncidentId != null)
+        Card(
+          color: const Color(0xFFFFECF5),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.sos_rounded,
+                  color: Color(0xFFD51F6D),
+                  size: 38,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Incident: $_activeIncidentId',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                ..._approvedConsentRequests.entries.map(
+                  (entry) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Sharing live location with ${entry.value}'),
+                    trailing: TextButton(
+                      onPressed: () => _revokeLocationAccess(entry.key),
+                      child: const Text('Revoke'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _closing ? null : _closeEmergency,
+                    child: Text(
+                      _closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION",
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      const SizedBox(height: 16),
       Card(
-        color: const Color(0xFFFFECF5),
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(children: [
-            const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
-            const SizedBox(height: 8),
-            Text('Need help right now?',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            const Text('Start an emergency session and share your location with authorized participants.',
-              textAlign: TextAlign.center),
-            const SizedBox(height: 18),
-            if (_activeIncidentId == null)
-              SizedBox(width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62862)),
-                  onPressed: _starting ? null : () => _startEmergency(context),
-                  icon: const Icon(Icons.warning_amber_rounded),
-                  label: Text(_starting ? 'CREATING SESSION…' : 'ACTIVATE SOS'),
-                ))
-            else ...[
-              const Text('Emergency session active. Location updates continue while the app is open.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFC62862))),
-              const SizedBox(height: 8),
-              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
-              ..._approvedConsentRequests.entries.map((entry) => ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text('Sharing live location with ${entry.value}'),
-                trailing: TextButton(onPressed: () => _revokeLocationAccess(entry.key), child: const Text('Revoke')),
-              )),
-              const SizedBox(height: 12),
-              SizedBox(width: double.infinity,
-                child: FilledButton(
-                  onPressed: _closing ? null : _closeEmergency,
-                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
-                )),
-            ],
-          ]),
+        child: SwitchListTile(
+          value: widget.stationAlertsEnabled,
+          onChanged: widget.onStationAlertsChanged,
+          title: const Text(
+            'Police-station arrival alerts',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            widget.stationAlertsEnabled
+                ? (widget.monitorReady
+                      ? 'Foreground location monitoring is active.'
+                      : 'Waiting for a reliable location fix.')
+                : 'Opt in to notify your safety circle when you reach a verified police station.',
+          ),
+          secondary: const Icon(
+            Icons.local_police_outlined,
+            color: Color(0xFFD94691),
+          ),
         ),
       ),
-      const SizedBox(height: 16),
-      Card(child: SwitchListTile(
-        value: widget.stationAlertsEnabled,
-        onChanged: widget.onStationAlertsChanged,
-        title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(widget.stationAlertsEnabled
-          ? (widget.monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
-          : 'Opt in to notify your safety circle when you reach a verified police station.'),
-        secondary: const Icon(Icons.local_police_outlined, color: Color(0xFFD94691)),
-      )),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.verified_user_outlined,
         title: 'Verified responders',
-        description: 'Responders must be approved by an operator. Accepting a request is logged.',
+        description:
+            'Responders must be approved by an operator. Accepting a request is logged.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.lock_outline,
         title: 'Your location stays private',
-        description: 'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
+        description:
+            'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
         icon: Icons.call_outlined,
         title: 'Keep official help available',
-        description: 'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
+        description:
+            'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
       ),
     ],
   );
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.icon, required this.title, required this.description});
+  const _InfoCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
   final IconData icon;
   final String title;
   final String description;
@@ -438,7 +599,10 @@ class _InfoCard extends StatelessWidget {
       contentPadding: const EdgeInsets.all(16),
       leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text(description)),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Text(description),
+      ),
     ),
   );
 }

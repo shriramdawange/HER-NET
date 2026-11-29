@@ -12,14 +12,27 @@ class HerNetRepository {
   }
 
   Future<Map<String, dynamic>> getMyProfile() async {
-    return _client.from('profiles').select('display_name, station_alerts_enabled').eq('id', _userId).single();
+    return _client
+        .from('profiles')
+        .select('display_name, station_alerts_enabled')
+        .eq('id', _userId)
+        .single();
   }
+
   Future<void> updateStationAlerts(bool enabled) async {
-    await _client.from('profiles').update({'station_alerts_enabled': enabled}).eq('id', _userId);
+    await _client
+        .from('profiles')
+        .update({'station_alerts_enabled': enabled})
+        .eq('id', _userId);
   }
-  Future<void> updateResponderAvailability({required bool available, Position? position}) async {
+
+  Future<void> updateResponderAvailability({
+    required bool available,
+    Position? position,
+  }) async {
     await _client.from('responder_presence').upsert({
-      'user_id': _userId, 'is_available': available,
+      'user_id': _userId,
+      'is_available': available,
       if (position != null) 'last_latitude': position.latitude,
       if (position != null) 'last_longitude': position.longitude,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -27,9 +40,14 @@ class HerNetRepository {
   }
 
   Future<List<Map<String, dynamic>>> getContacts() async {
-    final rows = await _client.from('emergency_contacts').select().eq('user_id', _userId).order('created_at');
+    final rows = await _client
+        .from('emergency_contacts')
+        .select()
+        .eq('user_id', _userId)
+        .order('created_at');
     return List<Map<String, dynamic>>.from(rows);
   }
+
   Future<void> addContact({
     required String name,
     required String phone,
@@ -51,92 +69,195 @@ class HerNetRepository {
       'notify_on_sos': true,
     });
   }
+
   Future<void> deleteContact(String id) async {
-    await _client.from('emergency_contacts').delete().eq('id', id).eq('user_id', _userId);
+    await _client
+        .from('emergency_contacts')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _userId);
   }
 
   Future<Map<String, dynamic>> startEmergency(Position position) async {
-    final response = await _client.functions.invoke('start-emergency', body: {
-      'latitude': position.latitude, 'longitude': position.longitude,
-      'accuracy_m': position.accuracy, 'trigger': 'manual_sos',
-    });
+    final response = await _client.functions.invoke(
+      'start-emergency',
+      body: {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'accuracy_m': position.accuracy,
+        'trigger': 'manual_sos',
+      },
+    );
     if (response.status < 200 || response.status >= 300) {
-      throw Exception('Emergency could not be started. Use your phone emergency calling feature.');
+      throw Exception(
+        'Emergency could not be started. Use your phone emergency calling feature.',
+      );
     }
     return Map<String, dynamic>.from(response.data as Map);
   }
+
   Future<Map<String, dynamic>?> getMyActiveSession() async {
-    return _client.from('emergency_sessions')
-        .select('id, status, started_at').eq('user_id', _userId)
+    return _client
+        .from('emergency_sessions')
+        .select('id, status, started_at')
+        .eq('user_id', _userId)
         .inFilter('status', ['active', 'responder_assigned'])
-        .order('started_at', ascending: false).limit(1).maybeSingle();
+        .order('started_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
   }
-  Future<void> updateEmergencyLocation(String incidentId, Position position) async {
-    await _client.functions.invoke('update-emergency-location', body: {
-      'incident_id': incidentId, 'latitude': position.latitude,
-      'longitude': position.longitude, 'accuracy_m': position.accuracy,
-    });
+
+  Future<void> updateEmergencyLocation(
+    String incidentId,
+    Position position,
+  ) async {
+    await _client.functions.invoke(
+      'update-emergency-location',
+      body: {
+        'incident_id': incidentId,
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'accuracy_m': position.accuracy,
+      },
+    );
   }
+
   Future<void> closeEmergency(String incidentId) async {
-    final response = await _client.functions.invoke('close-emergency', body: {
-      'incident_id': incidentId, 'outcome': 'resolved',
-    });
-    if (response.status < 200 || response.status >= 300) throw Exception('Could not close the emergency session.');
+    final response = await _client.functions.invoke(
+      'close-emergency',
+      body: {'incident_id': incidentId, 'outcome': 'resolved'},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Could not close the emergency session.');
+    }
   }
+
   Future<List<Map<String, dynamic>>> getResponderOffers() async {
-    final rows = await _client.from('responder_offers')
+    final rows = await _client
+        .from('responder_offers')
         .select('id, status, approximate_distance_m, created_at, expires_at')
-        .eq('responder_id', _userId).eq('status', 'pending')
+        .eq('responder_id', _userId)
+        .eq('status', 'pending')
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
   }
+
   Future<Map<String, dynamic>> acceptResponderOffer(String offerId) async {
-    final response = await _client.functions.invoke('accept-responder', body: {'offer_id': offerId});
-    if (response.status < 200 || response.status >= 300) throw Exception('This request is no longer available.');
-    final result = Map<String, dynamic>.from(response.data as Map);
-    final permission = await _client.functions.invoke('request-location-access', body: {'offer_id': offerId});
-    if (permission.status < 200 || permission.status >= 300) {
-      throw Exception('Accepted, but could not request location permission. Please retry from the incident.');
+    final response = await _client.functions.invoke(
+      'accept-responder',
+      body: {'offer_id': offerId},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('This request is no longer available.');
     }
-    result['permission_request'] = Map<String, dynamic>.from(permission.data as Map);
+    final result = Map<String, dynamic>.from(response.data as Map);
+    final permission = await _client.functions.invoke(
+      'request-location-access',
+      body: {'offer_id': offerId},
+    );
+    if (permission.status < 200 || permission.status >= 300) {
+      throw Exception(
+        'Accepted, but could not request location permission. Please retry from the incident.',
+      );
+    }
+    result['permission_request'] = Map<String, dynamic>.from(
+      permission.data as Map,
+    );
     return result;
   }
 
-  Future<List<Map<String, dynamic>>> getPendingLocationRequests(String incidentId) async {
-    final response = await _client.functions.invoke('list-location-requests', body: {'incident_id': incidentId});
-    if (response.status < 200 || response.status >= 300) throw Exception('Could not load location permission requests.');
+  Future<List<Map<String, dynamic>>> getPendingLocationRequests(
+    String incidentId,
+  ) async {
+    final response = await _client.functions.invoke(
+      'list-location-requests',
+      body: {'incident_id': incidentId},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Could not load location permission requests.');
+    }
     final data = Map<String, dynamic>.from(response.data as Map);
-    return List<Map<String, dynamic>>.from(data['requests'] as List? ?? const []);
+    return List<Map<String, dynamic>>.from(
+      data['requests'] as List? ?? const [],
+    );
   }
 
   Future<void> respondToLocationRequest(String requestId, String action) async {
-    final response = await _client.functions.invoke('respond-location-access', body: {
-      'access_request_id': requestId, 'action': action,
-    });
-    if (response.status < 200 || response.status >= 300) throw Exception('Could not update location permission.');
+    final response = await _client.functions.invoke(
+      'respond-location-access',
+      body: {'access_request_id': requestId, 'action': action},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Could not update location permission.');
+    }
   }
 
   Future<Map<String, dynamic>> getSharedLocation(String incidentId) async {
-    final response = await _client.functions.invoke('get-shared-location', body: {'incident_id': incidentId});
-    if (response.status < 200 || response.status >= 300) throw Exception('Location is not approved or is no longer available.');
+    final response = await _client.functions.invoke(
+      'get-shared-location',
+      body: {'incident_id': incidentId},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Location is not approved or is no longer available.');
+    }
     return Map<String, dynamic>.from(response.data as Map);
   }
-  Future<Map<String, dynamic>> checkPoliceStationArrival(Position position) async {
-    final response = await _client.functions.invoke('station-checkin', body: {
-      'latitude': position.latitude, 'longitude': position.longitude, 'accuracy_m': position.accuracy,
-    });
-    if (response.status < 200 || response.status >= 300) throw Exception('Station check could not be recorded.');
+
+  Future<Map<String, dynamic>> checkPoliceStationArrival(
+    Position position,
+  ) async {
+    final response = await _client.functions.invoke(
+      'station-checkin',
+      body: {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'accuracy_m': position.accuracy,
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Station check could not be recorded.');
+    }
     return Map<String, dynamic>.from(response.data as Map);
   }
+
   Future<List<Map<String, dynamic>>> getStations() async {
-    final rows = await _client.from('police_stations').select('id, name, city, region, arrival_radius_m, is_verified')
-        .eq('is_active', true).eq('is_verified', true).order('name').limit(100);
+    final rows = await _client
+        .from('police_stations')
+        .select(
+          'id, name, city, region, latitude, longitude, arrival_radius_m, is_verified, is_active, verification_source',
+        )
+        .eq('is_active', true)
+        .eq('is_verified', true)
+        .order('name')
+        .limit(200);
     return List<Map<String, dynamic>>.from(rows);
   }
+
+  /// OpenStreetMap discovery candidates are deliberately separate from the
+  /// trusted police_stations table. These records must not be used for SOS
+  /// dispatch, station assignment or arrival check-in until manually verified.
+  Future<List<Map<String, dynamic>>> getStationCandidates() async {
+    final rows = await _client
+        .from('police_station_candidates')
+        .select(
+          'id, name, city, district, region, latitude, longitude, osm_type, osm_id, source_url, review_status, imported_at',
+        )
+        .neq('review_status', 'rejected')
+        .order('district')
+        .order('name')
+        .limit(500);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
   Future<List<Map<String, dynamic>>> getMyStationVisits() async {
-    final rows = await _client.from('station_visits')
-        .select('id, arrival_at, notification_status, police_stations(name, city)')
-        .eq('user_id', _userId).order('arrival_at', ascending: false).limit(20);
+    final rows = await _client
+        .from('station_visits')
+        .select(
+          'id, arrival_at, notification_status, police_stations(name, city)',
+        )
+        .eq('user_id', _userId)
+        .order('arrival_at', ascending: false)
+        .limit(20);
     return List<Map<String, dynamic>>.from(rows);
   }
 }
