@@ -10,6 +10,7 @@ import '../contacts/contacts_page.dart';
 import '../profile/profile_page.dart';
 import '../responders/responders_page.dart';
 import '../stations/stations_page.dart';
+import 'current_location_map.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -177,6 +178,10 @@ class _OverviewState extends State<_Overview> {
   String? _activeIncidentId;
   bool _starting = false;
   bool _closing = false;
+  Timer? _consentPollTimer;
+  final Set<String> _seenConsentRequests = {};
+  final Map<String, String> _approvedConsentRequests = {};
+  bool _checkingConsent = false;
 
   @override
   void initState() {
@@ -191,8 +196,53 @@ class _OverviewState extends State<_Overview> {
       setState(() => _activeIncidentId = session['id']?.toString());
       if (_activeIncidentId != null) {
         _startIncidentLocationStream(_activeIncidentId!);
+        _startConsentPolling();
       }
     } catch (_) {}
+  }
+
+  void _startConsentPolling() {
+    _consentPollTimer?.cancel();
+    _consentPollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkLocationConsent());
+    _checkLocationConsent();
+  }
+
+  Future<void> _checkLocationConsent() async {
+    final incidentId = _activeIncidentId;
+    if (incidentId == null || _checkingConsent || !mounted) return;
+    _checkingConsent = true;
+    try {
+      final requests = await _repository.getPendingLocationRequests(incidentId);
+      for (final request in requests) {
+        final id = request['id']?.toString();
+        if (id == null || !mounted) continue;
+        final responder = request['responder_name']?.toString() ?? 'A verified responder';
+        if (request['status'] == 'approved') {
+          if (_approvedConsentRequests[id] != responder) setState(() => _approvedConsentRequests[id] = responder);
+          continue;
+        }
+        if (!_seenConsentRequests.add(id)) continue;
+        final allow = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Share your live location?'),
+            content: Text('$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow location')),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
+        if (allow == true && mounted) setState(() => _approvedConsentRequests[id] = responder);
+      }
+    } catch (_) {
+      // The next foreground poll retries; no coordinates are exposed on failure.
+    } finally {
+      _checkingConsent = false;
+    }
   }
 
   void _startIncidentLocationStream(String incidentId) {
@@ -268,6 +318,7 @@ class _OverviewState extends State<_Overview> {
         _starting = false;
       });
       _startIncidentLocationStream(incidentId);
+      _startConsentPolling();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -285,6 +336,15 @@ class _OverviewState extends State<_Overview> {
           content: Text(error.toString().replaceFirst('Exception: ', '')),
         ),
       );
+    }
+  }
+
+  Future<void> _revokeLocationAccess(String requestId) async {
+    try {
+      await _repository.respondToLocationRequest(requestId, 'revoke');
+      if (mounted) setState(() => _approvedConsentRequests.remove(requestId));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
@@ -314,11 +374,15 @@ class _OverviewState extends State<_Overview> {
     setState(() => _closing = true);
     try {
       await _repository.closeEmergency(incidentId);
+      _consentPollTimer?.cancel();
+      _consentPollTimer = null;
       await _incidentSubscription?.cancel();
       _incidentSubscription = null;
       if (!mounted) return;
       setState(() {
         _activeIncidentId = null;
+        _approvedConsentRequests.clear();
+        _seenConsentRequests.clear();
         _closing = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -337,6 +401,7 @@ class _OverviewState extends State<_Overview> {
   @override
   void dispose() {
     _incidentSubscription?.cancel();
+    _consentPollTimer?.cancel();
     super.dispose();
   }
 
@@ -352,7 +417,9 @@ class _OverviewState extends State<_Overview> {
       ),
       const SizedBox(height: 6),
       const Text('One session. Trusted people. Coordinated help.'),
-      const SizedBox(height: 22),
+      const SizedBox(height: 18),
+      const CurrentLocationMap(height: 230),
+      const SizedBox(height: 18),
       Card(
         color: const Color(0xFFFFECF5),
         child: Padding(
@@ -361,59 +428,19 @@ class _OverviewState extends State<_Overview> {
             children: [
               const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
               const SizedBox(height: 8),
-              Text(
-                'Need help right now?',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Start an emergency session and share your location with authorized participants.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 18),
-              if (_activeIncidentId == null)
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFC62862),
-                    ),
-                    onPressed: _starting
-                        ? null
-                        : () => _startEmergency(context),
-                    icon: const Icon(Icons.warning_amber_rounded),
-                    label: Text(
-                      _starting ? 'CREATING SESSION…' : 'ACTIVATE SOS',
-                    ),
-                  ),
-                )
-              else ...[
-                const Text(
-                  'Emergency session active. Location updates continue while the app is open.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFC62862),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Incident: ${_activeIncidentId!}',
-                  style: const TextStyle(fontSize: 11),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _closing ? null : _closeEmergency,
-                    child: Text(
-                      _closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION",
-                    ),
-                  ),
-                ),
-              ],
+              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
+              ..._approvedConsentRequests.entries.map((entry) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('Sharing live location with ${entry.value}'),
+                trailing: TextButton(onPressed: () => _revokeLocationAccess(entry.key), child: const Text('Revoke')),
+              )),
+              const SizedBox(height: 12),
+              SizedBox(width: double.infinity,
+                child: FilledButton(
+                  onPressed: _closing ? null : _closeEmergency,
+                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
+                )),
             ],
           ),
         ),
@@ -451,8 +478,7 @@ class _OverviewState extends State<_Overview> {
       const _InfoCard(
         icon: Icons.lock_outline,
         title: 'Your location stays private',
-        description:
-            'Nearby users receive an approximate alert. Exact location is returned only after authorized acceptance.',
+        description: 'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(

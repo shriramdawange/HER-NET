@@ -37,6 +37,9 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (error || !updated) return json({ error: "Incident not found or already closed" }, 404);
 
+  await admin.from("incident_location_access").update({ status: "revoked", decided_at: new Date().toISOString() })
+    .eq("emergency_id", incidentId).in("status", ["pending", "approved"]);
+
   await admin.from("incident_events").insert({
     emergency_id: incidentId,
     actor_user_id: authData.user.id,

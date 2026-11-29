@@ -143,13 +143,34 @@ class HerNetRepository {
   }
 
   Future<Map<String, dynamic>> acceptResponderOffer(String offerId) async {
-    final response = await _client.functions.invoke(
-      'accept-responder',
-      body: {'offer_id': offerId},
-    );
-    if (response.status < 200 || response.status >= 300) {
-      throw Exception('This request is no longer available.');
+    final response = await _client.functions.invoke('accept-responder', body: {'offer_id': offerId});
+    if (response.status < 200 || response.status >= 300) throw Exception('This request is no longer available.');
+    final result = Map<String, dynamic>.from(response.data as Map);
+    final permission = await _client.functions.invoke('request-location-access', body: {'offer_id': offerId});
+    if (permission.status < 200 || permission.status >= 300) {
+      throw Exception('Accepted, but could not request location permission. Please retry from the incident.');
     }
+    result['permission_request'] = Map<String, dynamic>.from(permission.data as Map);
+    return result;
+  }
+
+  Future<List<Map<String, dynamic>>> getPendingLocationRequests(String incidentId) async {
+    final response = await _client.functions.invoke('list-location-requests', body: {'incident_id': incidentId});
+    if (response.status < 200 || response.status >= 300) throw Exception('Could not load location permission requests.');
+    final data = Map<String, dynamic>.from(response.data as Map);
+    return List<Map<String, dynamic>>.from(data['requests'] as List? ?? const []);
+  }
+
+  Future<void> respondToLocationRequest(String requestId, String action) async {
+    final response = await _client.functions.invoke('respond-location-access', body: {
+      'access_request_id': requestId, 'action': action,
+    });
+    if (response.status < 200 || response.status >= 300) throw Exception('Could not update location permission.');
+  }
+
+  Future<Map<String, dynamic>> getSharedLocation(String incidentId) async {
+    final response = await _client.functions.invoke('get-shared-location', body: {'incident_id': incidentId});
+    if (response.status < 200 || response.status >= 300) throw Exception('Location is not approved or is no longer available.');
     return Map<String, dynamic>.from(response.data as Map);
   }
 
@@ -171,12 +192,8 @@ class HerNetRepository {
   }
 
   Future<List<Map<String, dynamic>>> getStations() async {
-    final rows = await _client
-        .from('police_stations')
-        .select('id, name, city, region, arrival_radius_m')
-        .eq('is_active', true)
-        .order('name')
-        .limit(100);
+    final rows = await _client.from('police_stations').select('id, name, city, region, arrival_radius_m, is_verified')
+        .eq('is_active', true).eq('is_verified', true).order('name').limit(100);
     return List<Map<String, dynamic>>.from(rows);
   }
 

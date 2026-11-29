@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/hernet_repository.dart';
+import 'responder_navigation_page.dart';
 
 class RespondersPage extends StatefulWidget {
   const RespondersPage({super.key});
@@ -68,7 +69,7 @@ class _RespondersPageState extends State<RespondersPage> {
           title: const Text('Request accepted'),
           content: Text(
             'You are now associated with this incident. '
-            'Authorized location: ${incident['latitude'] ?? 'not returned'} / ${incident['longitude'] ?? 'not returned'}. '
+            'Your location request has been sent to the woman. Her precise location and directions stay hidden until she approves. '
             'Follow official instructions and do not approach if unsafe.',
           ),
           actions: [
@@ -79,6 +80,12 @@ class _RespondersPageState extends State<RespondersPage> {
           ],
         ),
       );
+      final incidentId = incident['id']?.toString();
+      if (incidentId != null && mounted) {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResponderNavigationPage(incidentId: incidentId),
+        ));
+      }
       if (mounted) setState(_reload);
     } catch (error) {
       if (mounted) {

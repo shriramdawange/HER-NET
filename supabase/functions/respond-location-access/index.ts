@@ -1,0 +1,25 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...cors,"Content-Type":"application/json"}});
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
+ if(req.method!=="POST") return json({error:"Method not allowed"},405);
+ const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ if(!url||!anon||!key) return json({error:"Server is not configured"},500);
+ const token=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");
+ const auth=createClient(url,anon),{data:user,error}=await auth.auth.getUser(token);
+ if(error||!user.user) return json({error:"Authentication required"},401);
+ const body=await req.json().catch(()=>null),id=String(body?.access_request_id??""),action=String(body?.action??"");
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!["approve","reject","revoke"].includes(action)) return json({error:"Invalid request"},400);
+ const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+ const {data:row}=await admin.from("incident_location_access").select("id,emergency_id,woman_user_id,status").eq("id",id).maybeSingle();
+ if(!row||row.woman_user_id!==user.user.id) return json({error:"Only the woman who started this SOS can control location sharing"},403);
+ const next=action==="approve"?"approved":action==="reject"?"rejected":"revoked";
+ if(action==="approve"&&row.status!=="pending") return json({error:"Request is no longer pending"},409);
+ const {data:session}=await admin.from("emergency_sessions").select("status").eq("id",row.emergency_id).eq("user_id",user.user.id).maybeSingle();
+ if(action==="approve"&&session?.status!=="responder_assigned") return json({error:"Emergency is no longer active"},409);
+ const {error:updateError}=await admin.from("incident_location_access").update({status:next,decided_at:new Date().toISOString()}).eq("id",id);
+ if(updateError) return json({error:"Could not update permission"},500);
+ await admin.from("incident_events").insert({emergency_id:row.emergency_id,actor_user_id:user.user.id,event_type:"location_access_"+next,details:{access_request_id:id}});
+ return json({updated:true,status:next});
+});

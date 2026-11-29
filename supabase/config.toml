@@ -17,3 +17,15 @@ verify_jwt = true
 
 [functions.dispatch-notifications]
 verify_jwt = false
+
+[functions.request-location-access]
+verify_jwt = true
+
+[functions.respond-location-access]
+verify_jwt = true
+
+[functions.get-shared-location]
+verify_jwt = true
+
+[functions.list-location-requests]
+verify_jwt = true
