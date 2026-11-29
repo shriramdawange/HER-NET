@@ -3,8 +3,8 @@ import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "HER-NET | Police Command Console",
-  description: "Restricted incident coordination and administration console for HER-NET.",
+  title: "HER-NET | Operations Portal",
+  description: "Independent HER-NET pilot workspace for authorised incident coordination. Not an official government or police website.",
   robots: { index: false, follow: false },
 };
 

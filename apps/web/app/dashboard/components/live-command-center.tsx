@@ -19,6 +19,20 @@ type TimelineEvent = {
   details: Record<string, unknown>;
 };
 
+type DeliveryRow = {
+  outbox_id: string;
+  incident_id: string;
+  event_type: string;
+  channel: string;
+  delivery_status: string;
+  provider_status: string | null;
+  attempt_count: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+  acknowledged_at: string | null;
+};
+
 const timeAgo = (value: string) => {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
   if (seconds < 60) return seconds + " sec ago";
@@ -34,8 +48,10 @@ export function LiveCommandCenter({ role, stationId }: Props) {
   const [incidents,setIncidents] = useState<Incident[]>([]);
   const [stations,setStations] = useState<PoliceStation[]>([]);
   const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
+  const [deliveryRows,setDeliveryRows] = useState<DeliveryRow[]>([]);
+  const [deliveryError,setDeliveryError] = useState<string | null>(null);
   const [selectedId,setSelectedId] = useState<string | null>(null);
-  const [filter,setFilter] = useState("active");
+  const [filter,setFilter] = useState("new");
   const [stationChoice,setStationChoice] = useState("");
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState<string | null>(null);
@@ -116,6 +132,14 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     setSelectedId((current) => current && mapped.some((item) => item.id === current)
       ? current
       : mapped[0]?.id ?? null);
+
+    const deliveryResult = await supabase.rpc("admin_notification_delivery_feed", { p_limit: 30 });
+    if (deliveryResult.error) {
+      setDeliveryError(deliveryResult.error.message);
+    } else {
+      setDeliveryError(null);
+      setDeliveryRows((deliveryResult.data ?? []) as DeliveryRow[]);
+    }
   },[supabase]);
 
   const loadTimeline = useCallback(async (incidentId: string) => {
@@ -151,6 +175,7 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => { void load(); }, 250);
     };
+    const pollTimer = setInterval(() => { void load(); }, 15000);
     const channel = supabase.channel("hernet-police-command-live")
       .on("postgres_changes",{event:"*",schema:"public",table:"emergency_sessions"},scheduleRefresh)
       .on("postgres_changes",{event:"*",schema:"public",table:"incident_assignments"},scheduleRefresh)
@@ -159,11 +184,15 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       .subscribe((status) => {
         if (!alive) return;
         setConnected(status === "SUBSCRIBED");
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setError("Realtime connection is unavailable. The incident list will continue refreshing every 15 seconds.");
+        }
       });
 
     return () => {
       alive = false;
       if (refreshTimer) clearTimeout(refreshTimer);
+      clearInterval(pollTimer);
       void supabase.removeChannel(channel);
     };
   },[refresh,supabase]);
@@ -175,12 +204,19 @@ export function LiveCommandCenter({ role, stationId }: Props) {
 
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
   const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
-  const filtered = incidents.filter((incident) => {
-    if (filter === "active") return ["active","responder_assigned"].includes(incident.status);
-    if (filter === "unassigned") return !incident.assignment && ["active","responder_assigned"].includes(incident.status);
-    if (filter === "resolved") return ["resolved","cancelled"].includes(incident.status);
-    return true;
-  });
+  const queueState = (incident: Incident): "new" | "acknowledged" | "assigned" | "resolved" => {
+    if (["resolved","cancelled"].includes(incident.status) || incident.assignment?.status === "resolved") return "resolved";
+    if (incident.assignment?.status === "acknowledged") return "acknowledged";
+    if (incident.assignment?.status === "assigned") return "assigned";
+    return "new";
+  };
+  const queueCounts = {
+    new: incidents.filter((incident) => queueState(incident) === "new").length,
+    acknowledged: incidents.filter((incident) => queueState(incident) === "acknowledged").length,
+    assigned: incidents.filter((incident) => queueState(incident) === "assigned").length,
+    resolved: incidents.filter((incident) => queueState(incident) === "resolved").length,
+  };
+  const filtered = incidents.filter((incident) => filter === "all" || queueState(incident) === filter);
   const resolvedToday = incidents.filter((incident) =>
     incident.status === "resolved" && new Date(incident.ended_at ?? incident.started_at).toDateString() === new Date().toDateString()
   ).length;
@@ -235,6 +271,21 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     }
   };
 
+  const acknowledgeNotification = async (outboxId: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { error: ackError } = await supabase.rpc("admin_acknowledge_notification", { p_outbox_id: outboxId });
+      if (ackError) throw ackError;
+      setNotice("Notification acknowledged in the operations audit trail.");
+      await refresh();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not acknowledge this notification.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const statusLabel = (status:string) => status.replaceAll("_"," ");
   const locationText = (incident:Incident) => incident.latitude.toFixed(4) + ", " + incident.longitude.toFixed(4);
 
@@ -251,6 +302,12 @@ export function LiveCommandCenter({ role, stationId }: Props) {
 
       {error && <div className="form-error" style={{marginBottom:16}}>Data access error: {error}</div>}
       {notice && <div className="role-note" style={{marginBottom:16}}>{notice}</div>}
+      {activeIncidents.length > 0 && (
+        <div role="alert" aria-live="assertive" style={{marginBottom:16,padding:"16px 18px",borderRadius:14,border:"2px solid #cf3858",background:"#fff0f2",color:"#762338",display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,flexWrap:"wrap"}}>
+          <div><strong style={{display:"block",fontSize:16}}>ACTIVE EMERGENCY — ACTION REQUIRED</strong><span>{activeIncidents.length} active safety {activeIncidents.length === 1 ? "session needs" : "sessions need"} review. Keep this console open and acknowledge/assign each incident.</span></div>
+          <button className="button button-primary" onClick={() => setFilter("new")}>Review new alerts</button>
+        </div>
+      )}
 
       <section className="stats-grid">
         <div className="stat-card alert"><div className="stat-top">Active safety sessions <span className="stat-icon">!</span></div><div className="stat-value">{activeIncidents.length}</div><div className="stat-note">Open incidents visible to your access scope</div></div>
@@ -263,10 +320,12 @@ export function LiveCommandCenter({ role, stationId }: Props) {
         <div className="panel">
           <div className="panel-header">
             <div><div className="panel-title">Incident queue</div><div className="panel-subtitle">{filtered.length} records · changes stream live</div></div>
-            <div className="toolbar">
-              <select className="select-field" style={{width:130}} value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="active">Active</option><option value="unassigned">Unassigned</option><option value="resolved">Resolved</option><option value="all">All sessions</option>
-              </select>
+            <div className="toolbar" style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {(["new","acknowledged","assigned","resolved","all"] as const).map((state) => (
+                <button key={state} type="button" className={filter === state ? "button button-primary" : "button button-secondary"} onClick={() => setFilter(state)} aria-pressed={filter === state}>
+                  {state === "all" ? "All" : state[0].toUpperCase() + state.slice(1)}{state !== "all" ? " · " + queueCounts[state] : ""}
+                </button>
+              ))}
             </div>
           </div>
           {loading ? <div className="empty-state">Loading secured incident feed…</div> : filtered.length === 0 ? (
@@ -351,6 +410,33 @@ export function LiveCommandCenter({ role, stationId }: Props) {
           </div>
         </div>
       </section>
+      <div className="panel" style={{marginTop:16}}>
+        <div className="panel-header">
+          <div><div className="panel-title">Notification delivery & acknowledgement</div><div className="panel-subtitle">FCM provider acceptance is not proof that a recipient saw or read an alert.</div></div>
+          <button className="button button-secondary" onClick={() => void refresh()}>Refresh</button>
+        </div>
+        {deliveryError && <div className="form-error" style={{margin:16}}>Notification status unavailable: {deliveryError}</div>}
+        {!deliveryRows.length ? <div className="empty-state">No notification attempts are visible in your incident scope.</div> : (
+          <div className="incident-list">
+            {deliveryRows.map((row) => (
+              <div key={row.outbox_id} className="incident-row" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <span className={"incident-marker " + (row.delivery_status === "failed" ? "active" : row.delivery_status === "sent" ? "resolved" : "responder_assigned")} />
+                <div className="incident-main" style={{flex:1,minWidth:180}}>
+                  <strong className="incident-id">HN-{shortId(row.incident_id)}</strong>
+                  <div className="incident-description">{row.event_type.replaceAll("_"," ")} · {row.channel}</div>
+                  <div className="incident-meta">{row.provider_status ?? "awaiting_dispatch"} · {timeAgo(row.created_at)} · attempt {row.attempt_count}</div>
+                  {row.last_error && <div className="form-error" style={{marginTop:6}}>{row.last_error}</div>}
+                </div>
+                <div className="incident-side">
+                  <span className={"status-badge " + (row.delivery_status === "failed" ? "active" : row.delivery_status === "sent" ? "resolved" : "responder_assigned")}>{row.delivery_status}</span>
+                  <span className="incident-time">{row.acknowledged_at ? "Acknowledged" : "Awaiting operator acknowledgement"}</span>
+                </div>
+                {!row.acknowledged_at && <button className="button button-secondary" disabled={busy} onClick={() => void acknowledgeNotification(row.outbox_id)}>Acknowledge</button>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="panel" style={{marginTop:16}}>
         <div className="panel-header"><div><div className="panel-title">Operational integrity</div><div className="panel-subtitle">What this console does and does not represent</div></div><span className="status-badge assigned">PILOT CONSOLE</span></div>
         <div className="panel-body" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:14}}>

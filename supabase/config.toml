@@ -18,6 +18,9 @@ verify_jwt = true
 [functions.dispatch-notifications]
 verify_jwt = false
 
+[functions.dispatch-push-notifications]
+verify_jwt = false
+
 [functions.request-location-access]
 verify_jwt = true
 

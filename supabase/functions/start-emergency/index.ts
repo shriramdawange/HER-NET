@@ -15,23 +15,27 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string, outboxIds: string[]) {
-  const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  if (!secret || outboxIds.length === 0) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  if (outboxIds.length === 0) return { status: "no_recipients", accepted_by_fcm: 0 };
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret, "Content-Type": "application/json" },
+      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
       body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       console.error("Push dispatcher returned", response.status, result.error ?? "unknown_error");
-      return { status: "queued_not_sent", accepted_by_fcm: 0 };
+      return { status: "queued_not_sent", accepted_by_fcm: 0, error: String(result.error ?? "Push dispatcher returned " + response.status).slice(0, 400) };
     }
-    return { status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance", accepted_by_fcm: Number(result.accepted_by_fcm ?? 0) };
+    return {
+      status: Number(result.accepted_by_fcm ?? 0) > 0 ? "accepted_by_fcm" : "processed_no_acceptance",
+      accepted_by_fcm: Number(result.accepted_by_fcm ?? 0),
+      failed: Number(result.failed ?? 0),
+      skipped: Number(result.skipped ?? 0),
+    };
   } catch (error) {
     console.error("Push dispatcher could not be reached", error);
-    return { status: "queued_not_sent", accepted_by_fcm: 0 };
+    return { status: "queued_not_sent", accepted_by_fcm: 0, error: String(error).slice(0, 400) };
   }
 }
 
@@ -109,10 +113,23 @@ Deno.serve(async (req) => {
     }
   }
   const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
+  if (pushDispatch.status === "queued_not_sent" && pushOutboxIds.length > 0) {
+    const { error: deliveryUpdateError } = await admin.from("notification_outbox").update({
+      status: "failed",
+      attempt_count: 1,
+      provider_status: "dispatch_failed",
+      last_error: String(pushDispatch.error ?? "Push dispatcher could not be reached").slice(0, 400),
+    }).in("id", pushOutboxIds).eq("status", "queued");
+    if (deliveryUpdateError) console.error("Could not record push dispatch failure", deliveryUpdateError.message);
+  }
   return json({
     incident_id: incident.id, status: incident.status, responders_offered: selected.length, responder_radius_m: radius,
+    responder_offer_note: selected.length === 0
+      ? "No different approved responder with a recent available location was found within 5 km."
+      : null,
     responder_notifications_queued: selected.length, contact_notifications_queued: contacts?.length ?? 0,
     push_dispatch: pushDispatch.status, push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
+    push_dispatch_failed: pushDispatch.failed ?? 0, push_dispatch_error: pushDispatch.error ?? null,
     police_dispatch: "not_configured",
   }, 201);
 });

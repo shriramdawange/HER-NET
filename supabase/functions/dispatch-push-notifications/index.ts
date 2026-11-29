@@ -14,6 +14,15 @@ const base64Url = (bytes: Uint8Array) => {
 };
 const encodeJson = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
+function constantTimeEquals(expected: string, actual: string): boolean {
+  if (expected.length !== actual.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    difference |= expected.charCodeAt(index) ^ actual.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
 async function getFcmAccessToken(serviceAccount: ServiceAccount): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   if (cachedAccessToken && cachedAccessTokenExpiresAt > now + 120) return cachedAccessToken;
@@ -93,15 +102,16 @@ function safeData(eventType: string, payload: Record<string, unknown>): Record<s
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  const expectedSecret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  const providedSecret = req.headers.get("x-hernet-dispatch-secret");
-  if (!expectedSecret || !providedSecret || providedSecret !== expectedSecret) return json({ error: "Unauthorized" }, 401);
-
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const authorization = req.headers.get("authorization") ?? "";
+  const suppliedServiceKey = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() ?? "";
+  if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
+    return json({ error: "Unauthorized" }, 401);
+  }
   const rawServiceAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
-  if (!url || !serviceRoleKey || !rawServiceAccount) {
-    return json({ error: "FCM dispatcher is not configured. Add FCM_SERVICE_ACCOUNT_JSON and HER_NET_DISPATCH_SECRET." }, 503);
+  if (!url || !rawServiceAccount) {
+    return json({ error: "FCM dispatcher is not configured. Add the Firebase service-account JSON as FCM_SERVICE_ACCOUNT_JSON." }, 503);
   }
   let serviceAccount: ServiceAccount;
   try {
