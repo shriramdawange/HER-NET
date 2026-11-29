@@ -133,7 +133,7 @@ class _RespondersPageState extends State<RespondersPage> {
                 ),
                 SizedBox(height: 8),
                 Text(
-                  'Only approved responders with availability enabled can receive emergency offers.',
+                  'Only a different, operator-approved HER-NET account with availability enabled and a recent location can receive an offer. You will never receive an offer for your own SOS.',
                   textAlign: TextAlign.center,
                 ),
               ],
