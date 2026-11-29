@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/app_theme.dart';
 import '../home/home_page.dart';
 
 class AuthGate extends StatelessWidget {
@@ -36,7 +37,7 @@ class _ConfigurationScreen extends StatelessWidget {
             const Icon(
               Icons.shield_moon_outlined,
               size: 58,
-              color: Color(0xFFD94691),
+              color: AppTheme.brand,
             ),
             const SizedBox(height: 16),
             Text('HER-NET', style: Theme.of(context).textTheme.headlineMedium),
@@ -142,7 +143,7 @@ class _AuthScreenState extends State<_AuthScreen> {
                 const Icon(
                   Icons.shield_moon_outlined,
                   size: 58,
-                  color: Color(0xFFD94691),
+                  color: AppTheme.brand,
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -208,7 +209,7 @@ class _AuthScreenState extends State<_AuthScreen> {
                   'HER-NET is a support network prototype, not an emergency service. '
                   'Keep official emergency contacts available.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.black54, fontSize: 12),
+                  style: TextStyle(color: AppTheme.muted, fontSize: 12),
                 ),
               ],
             ),

@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/location_service.dart';
 import '../../data/hernet_repository.dart';
 
@@ -38,10 +39,7 @@ class _StationsPageState extends State<StationsPage> {
       _repository.getStations(),
       _repository.getStationCandidates(),
     ]);
-    return {
-      'verified': results[0],
-      'candidates': results[1],
-    };
+    return {'verified': results[0], 'candidates': results[1]};
   }
 
   Future<void> _locate() async {
@@ -52,9 +50,9 @@ class _StationsPageState extends State<StationsPage> {
       setState(() => _currentPosition = position);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     } finally {
       if (mounted) setState(() => _locating = false);
@@ -74,15 +72,15 @@ class _StationsPageState extends State<StationsPage> {
                 ? 'You are already checked in at ${result['station_name']}.'
                 : 'Arrival recorded at ${result['station_name']}. Contact notification events: ${result['notifications_queued'] ?? 0}.')
           : 'No verified police station found within the configured arrival radius.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
       setState(_reload);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -155,7 +153,7 @@ class _StationsPageState extends State<StationsPage> {
           height: 42,
           child: const Icon(
             Icons.local_police,
-            color: Color(0xFFD94691),
+            color: AppTheme.brand,
             size: 30,
           ),
         ),
@@ -168,11 +166,7 @@ class _StationsPageState extends State<StationsPage> {
           ),
           width: 38,
           height: 38,
-          child: const Icon(
-            Icons.location_on,
-            color: Color(0xFF8792A2),
-            size: 27,
-          ),
+          child: const Icon(Icons.location_on, color: AppTheme.sky, size: 27),
         ),
       ),
       if (position != null)
@@ -180,11 +174,7 @@ class _StationsPageState extends State<StationsPage> {
           point: LatLng(position.latitude, position.longitude),
           width: 42,
           height: 42,
-          child: const Icon(
-            Icons.my_location,
-            color: Color(0xFF2477D4),
-            size: 30,
-          ),
+          child: const Icon(Icons.my_location, color: AppTheme.navy, size: 30),
         ),
     ];
 
@@ -236,9 +226,7 @@ class _StationsPageState extends State<StationsPage> {
           FilledButton.icon(
             onPressed: _checking ? null : _checkNow,
             icon: const Icon(Icons.location_searching),
-            label: Text(
-              _checking ? 'Checking…' : 'Record station arrival',
-            ),
+            label: Text(_checking ? 'Checking…' : 'Record station arrival'),
           ),
         ],
       ),
@@ -267,9 +255,9 @@ class _StationsPageState extends State<StationsPage> {
                 spacing: 14,
                 runSpacing: 6,
                 children: [
-                  _MapLegend(color: Color(0xFFD94691), label: 'Verified station'),
-                  _MapLegend(color: Color(0xFF8792A2), label: 'OSM · unverified'),
-                  _MapLegend(color: Color(0xFF2477D4), label: 'Your location'),
+                  _MapLegend(color: AppTheme.brand, label: 'Verified station'),
+                  _MapLegend(color: AppTheme.sky, label: 'OSM · unverified'),
+                  _MapLegend(color: AppTheme.navy, label: 'Your location'),
                 ],
               ),
               const SizedBox(height: 20),
@@ -288,21 +276,16 @@ class _StationsPageState extends State<StationsPage> {
                     child: ListTile(
                       leading: const Icon(
                         Icons.local_police_outlined,
-                        color: Color(0xFFD94691),
+                        color: AppTheme.brand,
                       ),
-                      title: Text(station['name']?.toString() ?? 'Police station'),
+                      title: Text(
+                        station['name']?.toString() ?? 'Police station',
+                      ),
                       subtitle: Text(
-                        '${[
-                          station['city'],
-                          station['region'],
-                          _distanceLabel(_distanceTo(station)),
-                        ].whereType<String>().where((value) => value.isNotEmpty).join(' · ')}\nVerified HER-NET directory entry',
+                        '${[station['city'], station['region'], _distanceLabel(_distanceTo(station))].whereType<String>().where((value) => value.isNotEmpty).join(' · ')}\nVerified HER-NET directory entry',
                       ),
                       isThreeLine: true,
-                      trailing: const Icon(
-                        Icons.verified,
-                        color: Colors.green,
-                      ),
+                      trailing: const Icon(Icons.verified, color: AppTheme.sky),
                     ),
                   ),
                 ),
@@ -322,40 +305,41 @@ class _StationsPageState extends State<StationsPage> {
                   'No OSM candidates have been synced into HER-NET yet.',
                 )
               else
-                ...nearestCandidates.take(50).map(
-                  (station) => Card(
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.location_on_outlined,
-                        color: Color(0xFF8792A2),
-                      ),
-                      title: Text(
-                        station['name']?.toString() ?? 'Unnamed police facility',
-                      ),
-                      subtitle: Text(
-                        '${[
-                          station['city'],
-                          station['district'],
-                          _distanceLabel(_distanceTo(station)),
-                        ].whereType<String>().where((value) => value.isNotEmpty).join(' · ')}\nOSM candidate · pending verification',
-                      ),
-                      isThreeLine: true,
-                      trailing: IconButton(
-                        tooltip: 'Copy OpenStreetMap source',
-                        onPressed: () {
-                          final url = station['source_url']?.toString();
-                          if (url != null && url.isNotEmpty) {
-                            Clipboard.setData(ClipboardData(text: url));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('OSM source link copied.')),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.info_outline),
+                ...nearestCandidates
+                    .take(50)
+                    .map(
+                      (station) => Card(
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.location_on_outlined,
+                            color: AppTheme.sky,
+                          ),
+                          title: Text(
+                            station['name']?.toString() ??
+                                'Unnamed police facility',
+                          ),
+                          subtitle: Text(
+                            '${[station['city'], station['district'], _distanceLabel(_distanceTo(station))].whereType<String>().where((value) => value.isNotEmpty).join(' · ')}\nOSM candidate · pending verification',
+                          ),
+                          isThreeLine: true,
+                          trailing: IconButton(
+                            tooltip: 'Copy OpenStreetMap source',
+                            onPressed: () {
+                              final url = station['source_url']?.toString();
+                              if (url != null && url.isNotEmpty) {
+                                Clipboard.setData(ClipboardData(text: url));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('OSM source link copied.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.info_outline),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
               const SizedBox(height: 8),
               const Text(
                 'Directory status is not a real-time police duty/availability feed. OSM records are never used for station-arrival detection until a station is separately verified and activated by a HER-NET super-admin.',
@@ -393,7 +377,7 @@ class _StationsPageState extends State<StationsPage> {
                   subtitle: Text(visit['arrival_at']?.toString() ?? ''),
                   trailing: const Icon(
                     Icons.check_circle_outline,
-                    color: Colors.green,
+                    color: AppTheme.sky,
                   ),
                 ),
               );

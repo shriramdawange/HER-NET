@@ -26,6 +26,14 @@ class HerNetRepository {
         .eq('id', _userId);
   }
 
+  Future<Map<String, dynamic>?> getMyResponderPresence() async {
+    return _client
+        .from('responder_presence')
+        .select('is_available, last_latitude, last_longitude, updated_at')
+        .eq('user_id', _userId)
+        .maybeSingle();
+  }
+
   Future<void> updateResponderAvailability({
     required bool available,
     Position? position,

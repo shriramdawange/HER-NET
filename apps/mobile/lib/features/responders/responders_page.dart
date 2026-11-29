@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/app_theme.dart';
 import '../../data/hernet_repository.dart';
 import 'responder_navigation_page.dart';
 
@@ -30,7 +31,11 @@ class _RespondersPageState extends State<RespondersPage> {
             schema: 'public',
             table: 'responder_offers',
             callback: (_) {
-              if (mounted) setState(_reload);
+              if (mounted) {
+                setState(() {
+                  _reload();
+                });
+              }
             },
           )
           .onPostgresChanges(
@@ -38,14 +43,20 @@ class _RespondersPageState extends State<RespondersPage> {
             schema: 'public',
             table: 'responder_offers',
             callback: (_) {
-              if (mounted) setState(_reload);
+              if (mounted) {
+                setState(() {
+                  _reload();
+                });
+              }
             },
           )
           .subscribe();
     }
   }
 
-  void _reload() => _offers = _repository.getResponderOffers();
+  void _reload() {
+    _offers = _repository.getResponderOffers();
+  }
 
   @override
   void dispose() {
@@ -88,14 +99,22 @@ class _RespondersPageState extends State<RespondersPage> {
           ),
         );
       }
-      if (mounted) setState(_reload);
+      if (mounted) {
+        setState(() {
+          _reload();
+        });
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
-      if (mounted) setState(_reload);
+      if (mounted) {
+        setState(() {
+          _reload();
+        });
+      }
     }
   }
 
@@ -124,7 +143,7 @@ class _RespondersPageState extends State<RespondersPage> {
                 Icon(
                   Icons.volunteer_activism_outlined,
                   size: 48,
-                  color: Color(0xFFD94691),
+                  color: AppTheme.brand,
                 ),
                 SizedBox(height: 12),
                 Text(
@@ -158,7 +177,7 @@ class _RespondersPageState extends State<RespondersPage> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.crisis_alert, color: Color(0xFFD94691)),
+                      Icon(Icons.crisis_alert, color: AppTheme.brand),
                       SizedBox(width: 8),
                       Text(
                         'Emergency nearby',
@@ -179,7 +198,7 @@ class _RespondersPageState extends State<RespondersPage> {
                   const SizedBox(height: 6),
                   const Text(
                     'Exact location is shared only after acceptance is authorized.',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                    style: TextStyle(fontSize: 12, color: AppTheme.muted),
                   ),
                 ],
               ),

@@ -1,8 +1,24 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-type ServiceAccount = { project_id: string; client_email: string; private_key: string; token_uri?: string };
+type ServiceAccount = {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+};
+type OutboxRow = {
+  id: string;
+  user_id: string;
+  contact_id: string | null;
+  event_type: string;
+  payload: Record<string, unknown> | null;
+  attempt_count: number | null;
+};
+type DeviceRow = { user_id: string; token: string };
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  status,
+  headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 let cachedAccessToken: string | null = null;
 let cachedAccessTokenExpiresAt = 0;
@@ -78,6 +94,7 @@ function getTitle(eventType: string, payload: Record<string, unknown>): string {
     case "emergency_sos": return "HER-NET SOS alert";
     case "nearby_responder_offer": return "Emergency nearby";
     case "police_station_arrival": return "Police-station arrival";
+    case "police_station_assignment": return "Police station assigned";
     default: return "HER-NET safety update";
   }
 }
@@ -87,6 +104,10 @@ function getBody(eventType: string, payload: Record<string, unknown>): string {
     case "emergency_sos": return "A trusted contact has activated an emergency session. Open HER-NET for authorized updates.";
     case "nearby_responder_offer": return "An approved responder has received a nearby safety request.";
     case "police_station_arrival": return "A trusted contact has checked in at a police station.";
+    case "police_station_assignment": {
+      const station = typeof payload.station_name === "string" ? payload.station_name : "A verified police station";
+      return "Your active HER-NET incident has been assigned to " + station + ". Open HER-NET for the latest status.";
+    }
     default: return "Open HER-NET to review a safety update.";
   }
 }
@@ -104,9 +125,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const authorization = req.headers.get("authorization") ?? "";
-  const suppliedServiceKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
-  if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
+  // Internal server-to-server calls use a dedicated header. Supabase API
+  // gateways may normalize Authorization headers; keeping the internal key
+  // separate prevents the gateway auth context from replacing our credential.
+  const suppliedInternalKey = req.headers.get("x-hernet-internal-key") ?? "";
+  if (!serviceRoleKey || !suppliedInternalKey || !constantTimeEquals(serviceRoleKey, suppliedInternalKey)) {
     return json({ error: "Unauthorized" }, 401);
   }
   const rawServiceAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
@@ -116,33 +139,47 @@ Deno.serve(async (req) => {
   let serviceAccount: ServiceAccount;
   try {
     serviceAccount = JSON.parse(rawServiceAccount) as ServiceAccount;
-    if (!serviceAccount.client_email || !serviceAccount.private_key || !serviceAccount.project_id) throw new Error("Missing service-account fields");
+    if (!serviceAccount.client_email || !serviceAccount.private_key || !serviceAccount.project_id) {
+      throw new Error("Missing service-account fields");
+    }
   } catch {
     return json({ error: "FCM_SERVICE_ACCOUNT_JSON is not a valid Firebase service-account JSON file." }, 503);
   }
   const projectId = Deno.env.get("FCM_PROJECT_ID") ?? serviceAccount.project_id;
-  if (projectId !== serviceAccount.project_id) return json({ error: "FCM_PROJECT_ID does not match the service-account project." }, 503);
+  if (projectId !== serviceAccount.project_id) {
+    return json({ error: "FCM_PROJECT_ID does not match the service-account project." }, 503);
+  }
 
   const requestBody = await req.json().catch(() => ({}));
   const outboxIds: string[] = Array.isArray(requestBody?.outbox_ids)
-    ? requestBody.outbox_ids.filter((id: unknown): id is string => typeof id === "string" && id.length <= 36)
+    ? requestBody.outbox_ids.filter((id: unknown): id is string =>
+      typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))
     : [];
 
-  const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const admin = createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
-  // Process explicitly supplied `outbox_ids`. If NONE are supplied, SWEEP any
-  // stuck `queued` `fcm_push` rows (e.g. a previous dispatch failed or wasn't
-  // called) so alerts cannot remain stuck forever. Only `queued` rows are
-  // selected; already `sent`/`failed` rows are never re-sent. A sweep can be
-  // triggered server-side on a schedule; `outbox_ids`-scoped calls still work.
+  // Process explicit IDs or sweep queued FCM work. Resolve all linked contacts
+  // and devices in batches; the old per-row lookup chain delayed SOS delivery.
   let query = admin.from("notification_outbox")
     .select("id, user_id, contact_id, event_type, payload, attempt_count")
-    .eq("status", "queued").eq("channel", "fcm_push")
-    .order("created_at", { ascending: true }).limit(50);
+    .eq("status", "queued")
+    .eq("channel", "fcm_push")
+    .order("created_at", { ascending: true })
+    .limit(200);
   if (outboxIds.length > 0) query = query.in("id", outboxIds);
   const { data: rows, error } = await query;
   if (error) return json({ error: "Could not read notification queue." }, 500);
-  if (!rows?.length) return json({ processed: 0, accepted_by_fcm: 0, failed: 0, skipped: 0, sweep: outboxIds.length === 0 });
+  if (!rows?.length) {
+    return json({
+      processed: 0,
+      accepted_by_fcm: 0,
+      failed: 0,
+      skipped: 0,
+      sweep: outboxIds.length === 0,
+    });
+  }
 
   let accessToken: string;
   try {
@@ -152,90 +189,178 @@ Deno.serve(async (req) => {
     return json({ error: "FCM authentication failed; queued notifications were not sent." }, 503);
   }
 
+  const typedRows = rows as OutboxRow[];
+  const contactIds = [...new Set(typedRows
+    .map((row) => row.contact_id)
+    .filter((id): id is string => Boolean(id)))];
+  const contactsById = new Map<string, { ownerId: string; contactUserId: string | null }>();
+  if (contactIds.length > 0) {
+    const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
+      .select("id, user_id, contact_user_id")
+      .in("id", contactIds);
+    if (contactsError) {
+      console.error("Trusted contact lookup failed", contactsError.message);
+      return json({ error: "Could not resolve trusted notification recipients." }, 500);
+    }
+    for (const contact of contacts ?? []) {
+      contactsById.set(String(contact.id), {
+        ownerId: String(contact.user_id),
+        contactUserId: contact.contact_user_id ? String(contact.contact_user_id) : null,
+      });
+    }
+  }
+
+  const recipientByOutboxId = new Map<string, string>();
+  const unresolvedRows: OutboxRow[] = [];
+  for (const row of typedRows) {
+    if (!row.contact_id) {
+      recipientByOutboxId.set(row.id, row.user_id);
+      continue;
+    }
+    const contact = contactsById.get(row.contact_id);
+    if (!contact || contact.ownerId !== row.user_id || !contact.contactUserId) {
+      unresolvedRows.push(row);
+      continue;
+    }
+    recipientByOutboxId.set(row.id, contact.contactUserId);
+  }
+
+  const recipients = [...new Set(recipientByOutboxId.values())];
+  const devicesByUser = new Map<string, DeviceRow[]>();
+  if (recipients.length > 0) {
+    const { data: devices, error: deviceError } = await admin.from("device_push_tokens")
+      .select("user_id, token")
+      .in("user_id", recipients)
+      .eq("is_active", true);
+    if (deviceError) {
+      console.error("FCM device lookup failed", deviceError.message);
+      return json({ error: "Could not read recipient device registrations." }, 500);
+    }
+    for (const device of (devices ?? []) as DeviceRow[]) {
+      const list = devicesByUser.get(device.user_id) ?? [];
+      list.push(device);
+      devicesByUser.set(device.user_id, list);
+    }
+  }
+
   let accepted = 0;
   let failed = 0;
   let skipped = 0;
-  for (const row of rows) {
-    let recipientUserId = String(row.user_id);
-    if (row.contact_id) {
-      const { data: contact, error: contactError } = await admin.from("emergency_contacts")
-        .select("contact_user_id").eq("id", row.contact_id).eq("user_id", row.user_id).maybeSingle();
-      if (contactError || !contact?.contact_user_id) {
-        skipped += 1;
-        await admin.from("notification_outbox").update({
-          status: "failed",
-          attempt_count: Number(row.attempt_count ?? 0) + 1,
-          last_error: "Trusted contact is not linked to a HER-NET account. FCM requires an installed, linked app account; SMS is separate.",
-          provider_status: "no_linked_app_account", last_attempt_at: new Date().toISOString(),
-        }).eq("id", row.id);
-        continue;
-      }
-      recipientUserId = String(contact.contact_user_id);
-    }
+  const now = new Date().toISOString();
 
-    const { data: devices, error: deviceError } = await admin.from("device_push_tokens")
-      .select("token").eq("user_id", recipientUserId).eq("is_active", true);
-    if (deviceError || !devices?.length) {
+  for (const row of unresolvedRows) {
+    skipped += 1;
+    const { error: updateError } = await admin.from("notification_outbox").update({
+      status: "failed",
+      attempt_count: Number(row.attempt_count ?? 0) + 1,
+      last_error: "Trusted contact is not linked to a HER-NET account. FCM requires an installed, linked app account; SMS is separate.",
+      provider_status: "no_linked_app_account",
+      last_attempt_at: now,
+    }).eq("id", row.id).eq("status", "queued");
+    if (updateError) console.error("Could not record unlinked contact notification", updateError.message);
+  }
+
+  for (const row of typedRows) {
+    if (row.contact_id && unresolvedRows.some((item) => item.id === row.id)) continue;
+    const recipientUserId = recipientByOutboxId.get(row.id);
+    const devices = recipientUserId ? devicesByUser.get(recipientUserId) ?? [] : [];
+    if (!devices.length) {
       failed += 1;
-      await admin.from("notification_outbox").update({
+      const { error: updateError } = await admin.from("notification_outbox").update({
         status: "failed",
         attempt_count: Number(row.attempt_count ?? 0) + 1,
         last_error: "No active FCM device is registered for this HER-NET account.",
-        provider_status: "no_active_device", last_attempt_at: new Date().toISOString(),
-      }).eq("id", row.id);
+        provider_status: "no_active_device",
+        last_attempt_at: now,
+      }).eq("id", row.id).eq("status", "queued");
+      if (updateError) console.error("Could not record missing device notification", updateError.message);
       continue;
     }
 
     const payload = (row.payload ?? {}) as Record<string, unknown>;
     const data = safeData(String(row.event_type), payload);
-    let acceptedForRow = 0;
-    let providerMessageId: string | null = null;
-    let lastError: string | null = null;
-    for (const device of devices) {
-      const fcmResponse = await fetch("https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token: device.token,
-            notification: { title: getTitle(String(row.event_type), payload), body: getBody(String(row.event_type), payload) },
-            data,
-            android: { priority: "HIGH", notification: { channel_id: "hernet_safety_alerts", sound: "default" } },
+    const results = await Promise.all(devices.map(async (device) => {
+      try {
+        const response = await fetch(
+          "https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + accessToken,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: {
+                token: device.token,
+                notification: {
+                  title: getTitle(String(row.event_type), payload),
+                  body: getBody(String(row.event_type), payload),
+                },
+                data,
+                android: {
+                  priority: "HIGH",
+                  notification: {
+                    channel_id: "hernet_safety_alerts",
+                    sound: "default",
+                  },
+                },
+              },
+            }),
           },
-        }),
-      });
-      const provider = await fcmResponse.json().catch(() => ({}));
-      if (fcmResponse.ok && provider.name) {
-        acceptedForRow += 1;
-        providerMessageId ??= String(provider.name);
-      } else {
-        const fcmDetail = provider.error?.details?.find((detail: Record<string, unknown>) =>
-          String(detail["@type"] ?? "").includes("FcmError"),
         );
-        lastError = String(provider.error?.message ?? "FCM send failed").slice(0, 400);
-        if (fcmDetail?.errorCode === "UNREGISTERED" || fcmDetail?.errorCode === "INVALID_ARGUMENT") {
-          await admin.from("device_push_tokens").update({ is_active: false })
-            .eq("user_id", recipientUserId).eq("token", device.token);
+        const provider = await response.json().catch(() => ({}));
+        if (response.ok && provider.name) {
+          return { accepted: true, messageId: String(provider.name), error: null };
         }
+        const fcmDetail = provider.error?.details?.find((detail: Record<string, unknown>) =>
+          String(detail["@type"] ?? "").includes("FcmError"));
+        const errorMessage = String(provider.error?.message ?? "FCM send failed").slice(0, 400);
+        if (fcmDetail?.errorCode === "UNREGISTERED" || fcmDetail?.errorCode === "INVALID_ARGUMENT") {
+          const { error: deactivateError } = await admin.from("device_push_tokens").update({
+            is_active: false,
+          }).eq("user_id", recipientUserId).eq("token", device.token);
+          if (deactivateError) console.error("Could not deactivate invalid FCM token", deactivateError.message);
+        }
+        return { accepted: false, messageId: null, error: errorMessage };
+      } catch (error) {
+        return { accepted: false, messageId: null, error: String(error).slice(0, 400) };
       }
-    }
-    if (acceptedForRow > 0) {
+    }));
+
+    const acceptedResults = results.filter((result) => result.accepted);
+    if (acceptedResults.length > 0) {
       accepted += 1;
-      await admin.from("notification_outbox").update({
-        status: "sent", channel: "fcm_push", provider_message_id: providerMessageId,
-        provider_status: "accepted_by_fcm", sent_at: new Date().toISOString(), last_attempt_at: new Date().toISOString(), last_error: null,
-      }).eq("id", row.id);
+      const { error: updateError } = await admin.from("notification_outbox").update({
+        status: "sent",
+        channel: "fcm_push",
+        provider_message_id: acceptedResults[0].messageId,
+        provider_status: acceptedResults.length === devices.length
+          ? "accepted_by_fcm"
+          : "partially_accepted_by_fcm",
+        sent_at: now,
+        last_attempt_at: now,
+        last_error: results.find((result) => result.error)?.error ?? null,
+      }).eq("id", row.id).eq("status", "queued");
+      if (updateError) console.error("Could not mark push notification accepted", updateError.message);
     } else {
       failed += 1;
-      await admin.from("notification_outbox").update({
-        status: "failed", attempt_count: Number(row.attempt_count ?? 0) + 1,
-        provider_status: "rejected_by_fcm", last_attempt_at: new Date().toISOString(), last_error: lastError ?? "FCM did not accept the message.",
-      }).eq("id", row.id);
+      const lastError = results.map((result) => result.error).filter(Boolean).join("; ").slice(0, 400);
+      const { error: updateError } = await admin.from("notification_outbox").update({
+        status: "failed",
+        attempt_count: Number(row.attempt_count ?? 0) + 1,
+        provider_status: "rejected_by_fcm",
+        last_attempt_at: now,
+        last_error: lastError || "FCM did not accept the message.",
+      }).eq("id", row.id).eq("status", "queued");
+      if (updateError) console.error("Could not mark push notification failure", updateError.message);
     }
   }
+
   return json({
-    processed: rows.length, accepted_by_fcm: accepted, failed, skipped,
+    processed: typedRows.length,
+    accepted_by_fcm: accepted,
+    failed,
+    skipped,
     delivery_note: "FCM acceptance is not proof that a device displayed or a person read the notification.",
   });
 });
-

@@ -16,12 +16,11 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string, outboxIds: string[]) {
-  const secret = Deno.env.get("HER_NET_DISPATCH_SECRET");
-  if (!secret || outboxIds.length === 0) return { status: "queued_not_sent", accepted_by_fcm: 0 };
+  if (outboxIds.length === 0) return { status: "no_recipients", accepted_by_fcm: 0 };
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "x-hernet-dispatch-secret": secret, "Content-Type": "application/json" },
+      headers: { apikey: anonKey, "x-hernet-internal-key": serviceKey, "Content-Type": "application/json" },
       body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));

@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import '../../core/app_theme.dart';
 import '../../data/hernet_repository.dart';
 
 class ResponderNavigationPage extends StatefulWidget {
@@ -107,10 +108,7 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                const Icon(
-                  Icons.verified_user_outlined,
-                  color: Color(0xFFD94691),
-                ),
+                const Icon(Icons.verified_user_outlined, color: AppTheme.brand),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -129,7 +127,10 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
           if (_message != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(_message!, style: const TextStyle(color: Colors.red)),
+              child: Text(
+                _message!,
+                style: const TextStyle(color: AppTheme.danger),
+              ),
             ),
           if (_loading) const LinearProgressIndicator(),
           Expanded(
@@ -156,7 +157,7 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
                             Polyline(
                               points: _route,
                               strokeWidth: 5,
-                              color: const Color(0xFF2878D0),
+                              color: AppTheme.brand,
                             ),
                           ],
                         ),
@@ -168,7 +169,7 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
                             height: 42,
                             child: const Icon(
                               Icons.navigation,
-                              color: Colors.blue,
+                              color: AppTheme.sky,
                               size: 34,
                             ),
                           ),
@@ -178,7 +179,7 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
                             height: 42,
                             child: const Icon(
                               Icons.location_pin,
-                              color: Color(0xFFD94691),
+                              color: AppTheme.brand,
                               size: 38,
                             ),
                           ),

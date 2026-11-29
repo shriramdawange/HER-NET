@@ -4,7 +4,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'app_preferences.dart';
 
 @pragma('vm:entry-point')
 Future<void> herNetFirebaseBackgroundHandler(RemoteMessage message) async {
@@ -18,11 +21,83 @@ class PushNotificationService {
   static final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
+  static const AndroidNotificationChannel _safetyChannel =
+      AndroidNotificationChannel(
+        'hernet_safety_alerts',
+        'HER-NET Safety Alerts',
+        description: 'Urgent SOS and nearby responder alerts.',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      );
+
+  final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+
   StreamSubscription<String>? _tokenRefreshSubscription;
   StreamSubscription<AuthState>? _authSubscription;
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
   StreamSubscription<RemoteMessage>? _openedSubscription;
   bool _initialized = false;
+  bool _localNotificationsReady = false;
+
+  Future<void> _initializeLocalNotifications() async {
+    const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    );
+    await _localNotifications.initialize(
+      settings: settings,
+      onDidReceiveNotificationResponse: (response) {
+        scaffoldMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text('Open HER-NET and review the Respond tab.'),
+          ),
+        );
+      },
+    );
+    await _localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.createNotificationChannel(_safetyChannel);
+    _localNotificationsReady = true;
+  }
+
+  Future<void> _showForegroundNotification(RemoteMessage message) async {
+    // Profile → Notifications switch. Background/terminated delivery is
+    // handled by the OS and is not affected by this in-app preference.
+    if (!await AppPreferences.notificationsEnabledNow()) return;
+    if (!_localNotificationsReady) return;
+    final title = message.notification?.title ?? 'HER-NET safety alert';
+    final body =
+        message.notification?.body ??
+        'A nearby emergency request needs attention. Open HER-NET to review.';
+    final id =
+        message.messageId?.hashCode ??
+        DateTime.now().millisecondsSinceEpoch.remainder(2147483647);
+
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'hernet_safety_alerts',
+        'HER-NET Safety Alerts',
+        channelDescription: 'Urgent SOS and nearby responder alerts.',
+        importance: Importance.max,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+        ticker: 'HER-NET safety alert',
+        visibility: NotificationVisibility.public,
+      ),
+    );
+
+    await _localNotifications.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: details,
+      payload: message.data['incident_id']?.toString(),
+    );
+  }
 
   Future<void> initialize() async {
     if (_initialized || defaultTargetPlatform != TargetPlatform.android) {
@@ -30,18 +105,16 @@ class PushNotificationService {
     }
     try {
       await Firebase.initializeApp();
+      await _initializeLocalNotifications();
       FirebaseMessaging.onBackgroundMessage(herNetFirebaseBackgroundHandler);
 
+      // FCM displays notification payloads in background or terminated states.
+      // Foreground messages need an explicit local notification.
       _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
-        final title = message.notification?.title ?? 'HER-NET safety update';
-        final body =
-            message.notification?.body ??
-            'Open HER-NET to review the latest safety update.';
-        scaffoldMessengerKey.currentState?.showSnackBar(
-          SnackBar(
-            content: Text('$title: $body'),
-            duration: const Duration(seconds: 6),
-          ),
+        unawaited(
+          _showForegroundNotification(message).catchError((error) {
+            debugPrint('HER-NET foreground notification failed: $error');
+          }),
         );
       });
 
@@ -51,15 +124,12 @@ class PushNotificationService {
         final title = message.notification?.title ?? 'Safety update';
         scaffoldMessengerKey.currentState?.showSnackBar(
           SnackBar(
-            content: Text('$title — open HER-NET to review the update.'),
+            content: Text('$title — open the Respond tab to review the alert.'),
           ),
         );
       });
 
-      // NOTE: `onTokenRefresh`, not `onRegistered`. The backend sends FCM
-      // registration tokens to FCM v1 `messages:send`; `onRegistered` emits a
-      // Firebase Installation ID (FID), which would break delivery. The API is
-      // deprecated upstream but functional. Revisit when FCM accepts FIDs.
+      // Use the FCM registration token, not the Firebase Installation ID.
       // ignore: deprecated_member_use
       _tokenRefreshSubscription = FirebaseMessaging.instance.onTokenRefresh
           .listen((token) {
@@ -95,8 +165,6 @@ class PushNotificationService {
           settings.authorizationStatus != AuthorizationStatus.provisional) {
         return;
       }
-      // `getToken`, not `register()` + `onRegistered`: a FCM registration
-      // token is required, not a Firebase Installation ID. Deprecated but stable.
       // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
@@ -123,9 +191,6 @@ class PushNotificationService {
     try {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return;
-      // `getToken`, not `register()` + `onRegistered`: match the FCM
-      // registration token stored at registration, not a Firebase Installation
-      // ID. Deprecated but stable.
       // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
@@ -149,5 +214,6 @@ class PushNotificationService {
     _foregroundSubscription = null;
     _openedSubscription = null;
     _initialized = false;
+    _localNotificationsReady = false;
   }
 }

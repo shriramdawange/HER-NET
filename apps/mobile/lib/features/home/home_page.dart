@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/location_service.dart';
+import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
 import '../profile/profile_page.dart';
@@ -111,6 +113,8 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
+        // Match the profile mockup canvas while the Profile tab is open.
+        backgroundColor: AppTheme.canvas,
         title: const Text(
           'HER-NET',
           style: TextStyle(fontWeight: FontWeight.w800),
@@ -120,6 +124,12 @@ class _HomePageState extends State<HomePage> {
             tooltip: 'Sign out',
             onPressed: () async {
               await _stopStationMonitor();
+              try {
+                await PushNotificationService.instance
+                    .unregisterCurrentDevice();
+              } catch (_) {
+                // Signing out must remain possible if token cleanup is unavailable.
+              }
               await Supabase.instance.client.auth.signOut();
             },
             icon: const Icon(Icons.logout_rounded),
@@ -339,7 +349,8 @@ class _OverviewState extends State<_Overview> {
       _startIncidentLocationStream(incidentId);
       _startConsentPolling();
       final pushStatus = result['push_dispatch']?.toString() ?? 'unknown';
-      final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
+      final pushAccepted =
+          (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
       final pushError = result['push_dispatch_error']?.toString();
       final dispatchMessage = switch (pushStatus) {
         'accepted_by_fcm' =>
@@ -459,16 +470,12 @@ class _OverviewState extends State<_Overview> {
       const SizedBox(height: 18),
       if (_activeIncidentId == null)
         Card(
-          color: const Color(0xFFFFECF5),
+          color: AppTheme.mist,
           child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                const Icon(
-                  Icons.sos_rounded,
-                  color: Color(0xFFD51F6D),
-                  size: 38,
-                ),
+                const Icon(Icons.sos_rounded, color: AppTheme.brand, size: 38),
                 const SizedBox(height: 8),
                 const Text(
                   'Need help?',
@@ -496,16 +503,12 @@ class _OverviewState extends State<_Overview> {
         ),
       if (_activeIncidentId != null)
         Card(
-          color: const Color(0xFFFFECF5),
+          color: AppTheme.mist,
           child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                const Icon(
-                  Icons.sos_rounded,
-                  color: Color(0xFFD51F6D),
-                  size: 38,
-                ),
+                const Icon(Icons.sos_rounded, color: AppTheme.brand, size: 38),
                 const SizedBox(height: 8),
                 Text(
                   'Incident: $_activeIncidentId',
@@ -554,7 +557,7 @@ class _OverviewState extends State<_Overview> {
           ),
           secondary: const Icon(
             Icons.local_police_outlined,
-            color: Color(0xFFD94691),
+            color: AppTheme.brand,
           ),
         ),
       ),
@@ -597,7 +600,7 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     child: ListTile(
       contentPadding: const EdgeInsets.all(16),
-      leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
+      leading: Icon(icon, color: AppTheme.brand, size: 28),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 5),

@@ -19,7 +19,7 @@ async function dispatchPushQueue(url: string, anonKey: string, serviceKey: strin
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
+      headers: { apikey: anonKey, "x-hernet-internal-key": serviceKey, "Content-Type": "application/json" },
       body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));
@@ -83,15 +83,60 @@ Deno.serve(async (req) => {
     if (familyRows) pushOutboxIds.push(...familyRows.map((row) => String(row.id)));
   }
 
-  const { data: presences } = await admin.from("responder_presence").select("user_id, last_latitude, last_longitude")
-    .eq("is_available", true).not("last_latitude", "is", null).not("last_longitude", "is", null).limit(500);
+  // Responder availability is account-persistent, but a location must be
+  // refreshed within the last 24 hours before it can be used for an SOS match.
+  // This keeps opted-in responders eligible across app restarts without using
+  // indefinitely stale coordinates.
+  const availabilitySince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: presences, error: presenceError } = await admin
+    .from("responder_presence")
+    .select("user_id, last_latitude, last_longitude, updated_at")
+    .eq("is_available", true)
+    .gte("updated_at", availabilitySince)
+    .not("last_latitude", "is", null)
+    .not("last_longitude", "is", null)
+    .limit(500);
+  if (presenceError) console.error("Could not read responder availability", presenceError.message);
+
+  const presenceRows = (presences ?? []).filter((presence) => presence.user_id !== userId);
+  const candidateUserIds = [...new Set(presenceRows.map((presence) => String(presence.user_id)))];
+  let approvedResponderIds = new Set<string>();
+  let activeDeviceResponderIds = new Set<string>();
+  if (candidateUserIds.length > 0) {
+    // Batch approval and device checks. A serial query per responder made SOS
+    // dispatch slow and could offer help to signed-out or uninstalled devices.
+    const [{ data: approvals, error: approvalError }, { data: devices, error: deviceError }] =
+      await Promise.all([
+        admin
+          .from("responder_verifications")
+          .select("user_id")
+          .in("user_id", candidateUserIds)
+          .eq("status", "approved"),
+        admin
+          .from("device_push_tokens")
+          .select("user_id")
+          .in("user_id", candidateUserIds)
+          .eq("is_active", true),
+      ]);
+    if (approvalError) {
+      console.error("Could not verify responder approvals", approvalError.message);
+    } else {
+      approvedResponderIds = new Set((approvals ?? []).map((row) => String(row.user_id)));
+    }
+    if (deviceError) {
+      console.error("Could not verify responder push devices", deviceError.message);
+    } else {
+      activeDeviceResponderIds = new Set((devices ?? []).map((row) => String(row.user_id)));
+    }
+  }
+
   const candidates: Array<{ user_id: string; meters: number }> = [];
-  for (const presence of presences ?? []) {
-    if (presence.user_id === userId) continue;
-    const { data: verification } = await admin.from("responder_verifications").select("status").eq("user_id", presence.user_id).maybeSingle();
-    if (verification?.status !== "approved") continue;
+  for (const presence of presenceRows) {
+    const responderId = String(presence.user_id);
+    if (!approvedResponderIds.has(responderId)) continue;
+    if (!activeDeviceResponderIds.has(responderId)) continue;
     const meters = distanceMeters(latitude, longitude, presence.last_latitude, presence.last_longitude);
-    if (meters <= 5000) candidates.push({ user_id: presence.user_id, meters });
+    if (meters <= 5000) candidates.push({ user_id: String(presence.user_id), meters });
   }
   candidates.sort((a, b) => a.meters - b.meters);
   let radius = 500;
@@ -130,6 +175,9 @@ Deno.serve(async (req) => {
     responder_offer_note: selected.length === 0
       ? "No different approved responder with a recent available location was found within 5 km."
       : null,
+    available_responders_seen: presenceRows.length,
+    approved_nearby_responders: candidates.length,
+    responder_location_freshness_hours: 24,
     responder_notifications_queued: selected.length, contact_notifications_queued: contacts?.length ?? 0,
     push_dispatch: pushDispatch.status, push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     push_dispatch_failed: pushDispatch.failed ?? 0, push_dispatch_skipped: pushDispatch.skipped ?? 0,

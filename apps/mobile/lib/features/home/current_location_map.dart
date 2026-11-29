@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import '../../core/app_theme.dart';
 
 class CurrentLocationMap extends StatefulWidget {
   const CurrentLocationMap({super.key, this.height = 240});
@@ -85,8 +86,8 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
                         point: LatLng(position.latitude, position.longitude),
                         radius: position.accuracy.clamp(5, 500).toDouble(),
                         useRadiusInMeter: true,
-                        color: const Color(0x332D8CFF),
-                        borderColor: const Color(0xFF2878D0),
+                        color: const Color(0x331786B4),
+                        borderColor: AppTheme.brand,
                         borderStrokeWidth: 1.5,
                       ),
                     ],
@@ -99,7 +100,7 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
                         height: 44,
                         child: const Icon(
                           Icons.my_location,
-                          color: Color(0xFFD94691),
+                          color: AppTheme.navy,
                           size: 34,
                         ),
                       ),
@@ -114,7 +115,7 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
               )
             else
               Container(
-                color: const Color(0xFFF2F3F7),
+                color: AppTheme.canvas,
                 alignment: Alignment.center,
                 padding: const EdgeInsets.all(20),
                 child: _loading
