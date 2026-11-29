@@ -14,9 +14,20 @@ class HerNetRepository {
   Future<Map<String, dynamic>> getMyProfile() async {
     return _client
         .from('profiles')
-        .select('display_name, station_alerts_enabled')
+        .select('display_name, phone_e164, station_alerts_enabled')
         .eq('id', _userId)
         .single();
+  }
+
+  Future<void> updateMyProfile({
+    required String displayName,
+    required String phoneE164,
+  }) async {
+    await _client.from('profiles').update({
+      'display_name': displayName.trim(),
+      'phone_e164': phoneE164.trim().isEmpty ? null : phoneE164.trim(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', _userId);
   }
 
   Future<void> updateStationAlerts(bool enabled) async {
