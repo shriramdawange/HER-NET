@@ -35,7 +35,9 @@ Deno.serve(async (req: Request) => {
     global: { headers: { Authorization: authorization } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: userData, error: userError } = await userClient.auth.getUser();
+  const bearerToken = authorization.replace(/^Bearer\\s+/i, "").trim();
+  if (!bearerToken) return json({ error: "Bearer user token required." }, 401);
+  const { data: userData, error: userError } = await userClient.auth.getUser(bearerToken);
   if (userError || !userData.user) return json({ error: "Valid sign-in required." }, 401);
 
   const { data: membership, error: membershipError } = await userClient
