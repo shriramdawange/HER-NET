@@ -268,6 +268,11 @@ export function LiveCommandCenter({ role }: Props) {
 
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
   const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
+  // Keep the selected resolved session on the map for investigation while all
+  // active sessions remain visible for live operations.
+  const mapIncidents = selected && !activeIncidents.some((incident) => incident.id === selected.id)
+    ? [...activeIncidents, selected]
+    : activeIncidents;
   // Separate lifecycle buckets. `new` = active with no assignment; `acknowledged`/`assigned`
   // track `incident_assignments.status`; `resolved` = emergency resolved/cancelled OR assignment resolved/cancelled.
   const isActive = (i: Incident) => i.status === "active" || i.status === "responder_assigned";
@@ -606,7 +611,7 @@ export function LiveCommandCenter({ role }: Props) {
         <div className="panel">
           <div className="panel-header"><div><div className="panel-title">Live incident map</div><div className="panel-subtitle">Only incidents visible to your station scope are plotted</div></div><span className="realtime-label">LIVE</span></div>
           <div className="map-frame">
-            <IncidentMap incidents={activeIncidents} stations={stations} selectedId={selectedId} onSelect={setSelectedId} />
+            <IncidentMap incidents={mapIncidents} stations={stations} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
           <div className="map-legend">
             <span className="legend-item"><span className="legend-dot" />Active SOS</span>
