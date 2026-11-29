@@ -215,7 +215,6 @@ class _OverviewState extends State<_Overview> {
       _startIncidentLocationStream(incidentId);
       _startConsentPolling();
       _startAssignmentPolling();
-      _startAssignmentPolling();
     } catch (_) {}
   }
 
@@ -381,6 +380,7 @@ class _OverviewState extends State<_Overview> {
       });
       _startIncidentLocationStream(incidentId);
       _startConsentPolling();
+      _startAssignmentPolling();
       final pushStatus = result['push_dispatch']?.toString() ?? 'unknown';
       final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
       final pushError = result['push_dispatch_error']?.toString();
