@@ -16,7 +16,9 @@ function FitView({ incidents, selectedId }: { incidents: Incident[]; selectedId:
   useEffect(() => {
     const selected = incidents.find((incident) => incident.id === selectedId);
     if (selected) {
-      map.setView([selected.latitude, selected.longitude], Math.max(map.getZoom(), 13), { animate: true });
+      // Centre the selected marker tightly enough for operators to identify
+      // the exact incident block rather than only the city-level area.
+      map.setView([selected.latitude, selected.longitude], Math.max(map.getZoom(), 15), { animate: true });
       return;
     }
     if (incidents.length === 1) {
