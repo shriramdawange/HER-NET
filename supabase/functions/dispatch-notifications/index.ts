@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
         failed += 1;
         const attempts = Number(row.attempt_count ?? 0) + 1;
         await admin.from("notification_outbox").update({
-          status: attempts >= 5 ? "failed" : "queued",
+          status: "failed",
           channel: "twilio_sms",
           attempt_count: attempts,
           provider_status: "rejected_by_twilio",
