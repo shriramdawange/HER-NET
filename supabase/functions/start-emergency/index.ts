@@ -72,10 +72,14 @@ Deno.serve(async (req) => {
 
   const pushOutboxIds: string[] = [];
   const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
-    .select("id").eq("user_id", userId).eq("notify_on_sos", true);
+    .select("id, contact_user_id").eq("user_id", userId).eq("notify_on_sos", true);
   if (contactsError) console.error("Could not read SOS contacts", contactsError.message);
-  if (contacts?.length) {
-    const { data: familyRows, error: queueError } = await admin.from("notification_outbox").insert(contacts.map((contact) => ({
+  // FCM can only reach an installed HER-NET account. Phone-only contacts are
+  // intentionally not sent to the push dispatcher; SMS is a separate provider.
+  const linkedContacts = (contacts ?? []).filter((contact) => Boolean(contact.contact_user_id));
+  const phoneOnlyContacts = (contacts ?? []).filter((contact) => !contact.contact_user_id);
+  if (linkedContacts.length) {
+    const { data: familyRows, error: queueError } = await admin.from("notification_outbox").insert(linkedContacts.map((contact) => ({
       user_id: userId, contact_id: contact.id, event_type: "emergency_sos", channel: "fcm_push",
       payload: { title: "HER-NET SOS alert", incident_id: incident.id, message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates." },
     }))).select("id");
@@ -178,7 +182,9 @@ Deno.serve(async (req) => {
     available_responders_seen: presenceRows.length,
     approved_nearby_responders: candidates.length,
     responder_location_freshness_hours: 24,
-    responder_notifications_queued: selected.length, contact_notifications_queued: contacts?.length ?? 0,
+    responder_notifications_queued: selected.length, contact_notifications_queued: linkedContacts.length,
+    phone_only_contacts_notified_by_push: 0,
+    phone_only_contacts_need_sms: phoneOnlyContacts.length,
     push_dispatch: pushDispatch.status, push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     push_dispatch_failed: pushDispatch.failed ?? 0, push_dispatch_skipped: pushDispatch.skipped ?? 0,
     push_dispatch_error: pushDispatch.error ?? null,
