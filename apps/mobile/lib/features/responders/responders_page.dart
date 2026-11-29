@@ -15,6 +15,7 @@ class _RespondersPageState extends State<RespondersPage> {
   final _repository = HerNetRepository();
   late Future<List<Map<String, dynamic>>> _offers;
   RealtimeChannel? _offersChannel;
+  final Set<String> _acceptingOfferIds = <String>{};
 
   @override
   void initState() {
@@ -63,6 +64,8 @@ class _RespondersPageState extends State<RespondersPage> {
   }
 
   Future<void> _accept(String id) async {
+    if (_acceptingOfferIds.contains(id)) return;
+    setState(() => _acceptingOfferIds.add(id));
     try {
       final result = await _repository.acceptResponderOffer(id);
       if (!mounted) return;
@@ -104,8 +107,12 @@ class _RespondersPageState extends State<RespondersPage> {
         ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
       if (mounted) setState(() {
-                _reload();
-              });
+        _reload();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _acceptingOfferIds.remove(id));
+      }
     }
   }
 
@@ -182,8 +189,14 @@ class _RespondersPageState extends State<RespondersPage> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: () => _accept(offer['id'].toString()),
-                      child: const Text('ACCEPT & HELP'),
+                      onPressed: _acceptingOfferIds.contains(offer['id'].toString())
+                          ? null
+                          : () => _accept(offer['id'].toString()),
+                      child: Text(
+                        _acceptingOfferIds.contains(offer['id'].toString())
+                            ? 'ACCEPTING…'
+                            : 'ACCEPT & HELP',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
