@@ -157,6 +157,7 @@ class HerNetRepository {
         .select('id, status, approximate_distance_m, created_at, expires_at')
         .eq('responder_id', _userId)
         .eq('status', 'pending')
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
   }
@@ -167,7 +168,11 @@ class HerNetRepository {
       body: {'offer_id': offerId},
     );
     if (response.status < 200 || response.status >= 300) {
-      throw Exception('This request is no longer available.');
+      final body = response.data;
+      final message = body is Map && body['error'] is String
+          ? body['error'] as String
+          : 'This request is no longer available. Refresh your requests.';
+      throw Exception(message);
     }
     final result = Map<String, dynamic>.from(response.data as Map);
     final permission = await _client.functions.invoke(
