@@ -154,6 +154,7 @@ class _OverviewState extends State<_Overview> {
   bool _closing = false;
   Timer? _consentPollTimer;
   final Set<String> _seenConsentRequests = {};
+  final Map<String, String> _approvedConsentRequests = {};
   bool _checkingConsent = false;
 
   @override
@@ -188,8 +189,13 @@ class _OverviewState extends State<_Overview> {
       final requests = await _repository.getPendingLocationRequests(incidentId);
       for (final request in requests) {
         final id = request['id']?.toString();
-        if (id == null || !_seenConsentRequests.add(id) || !mounted) continue;
+        if (id == null || !mounted) continue;
         final responder = request['responder_name']?.toString() ?? 'A verified responder';
+        if (request['status'] == 'approved') {
+          if (_approvedConsentRequests[id] != responder) setState(() => _approvedConsentRequests[id] = responder);
+          continue;
+        }
+        if (!_seenConsentRequests.add(id)) continue;
         final allow = await showDialog<bool>(
           context: context,
           barrierDismissible: false,
@@ -204,6 +210,7 @@ class _OverviewState extends State<_Overview> {
         );
         if (!mounted) return;
         await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
+        if (allow == true && mounted) setState(() => _approvedConsentRequests[id] = responder);
       }
     } catch (_) {
       // The next foreground poll retries; no coordinates are exposed on failure.
@@ -279,6 +286,15 @@ class _OverviewState extends State<_Overview> {
     }
   }
 
+  Future<void> _revokeLocationAccess(String requestId) async {
+    try {
+      await _repository.respondToLocationRequest(requestId, 'revoke');
+      if (mounted) setState(() => _approvedConsentRequests.remove(requestId));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
   Future<void> _closeEmergency() async {
     final incidentId = _activeIncidentId;
     if (incidentId == null || _closing) return;
@@ -304,6 +320,8 @@ class _OverviewState extends State<_Overview> {
       if (!mounted) return;
       setState(() {
         _activeIncidentId = null;
+        _approvedConsentRequests.clear();
+        _seenConsentRequests.clear();
         _closing = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Emergency session closed.')));
@@ -360,6 +378,12 @@ class _OverviewState extends State<_Overview> {
                 style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFC62862))),
               const SizedBox(height: 8),
               Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
+              ..._approvedConsentRequests.entries.map((entry) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('Sharing live location with ${entry.value}'),
+                trailing: TextButton(onPressed: () => _revokeLocationAccess(entry.key), child: const Text('Revoke')),
+              )),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity,
                 child: FilledButton(
