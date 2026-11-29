@@ -32,3 +32,6 @@ verify_jwt = true
 
 [functions.list-location-requests]
 verify_jwt = true
+
+[functions.sync-police-station-osm]
+verify_jwt = true
