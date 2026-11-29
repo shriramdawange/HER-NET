@@ -13,6 +13,11 @@ export type Incident = {
   reporter_name: string | null;
   reporter_email: string | null;
   reporter_phone: string | null;
+  initial_latitude: number | null;
+  initial_longitude: number | null;
+  initial_accuracy_m: number | null;
+  initial_location_captured_at: string | null;
+  initial_location_source: string | null;
   profileName: string;
   assignment?: {
     id: string;
