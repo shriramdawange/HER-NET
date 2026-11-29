@@ -10,6 +10,7 @@ import '../contacts/contacts_page.dart';
 import '../profile/profile_page.dart';
 import '../responders/responders_page.dart';
 import '../stations/stations_page.dart';
+import 'current_location_map.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -281,7 +282,9 @@ class _OverviewState extends State<_Overview> {
         style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 6),
       const Text('One session. Trusted people. Coordinated help.'),
-      const SizedBox(height: 22),
+      const SizedBox(height: 18),
+      const CurrentLocationMap(height: 230),
+      const SizedBox(height: 18),
       Card(
         color: const Color(0xFFFFECF5),
         child: Padding(
