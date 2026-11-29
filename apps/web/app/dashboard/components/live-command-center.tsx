@@ -276,23 +276,21 @@ export function LiveCommandCenter({ role }: Props) {
 
   const assign = async (incident: Incident) => {
     if (role !== "super_admin" || !stationChoice) return;
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
     setBusy(true);
     setNotice(null);
     try {
-      if (incident.assignment) {
-        const { error: deleteError } = await supabase.from("incident_assignments").delete().eq("id",incident.assignment.id);
-        if (deleteError) throw deleteError;
-      }
-      const { error: insertError } = await supabase.from("incident_assignments").insert({
-        emergency_id: incident.id,
-        station_id: stationChoice,
-        assigned_by: user.id,
-        status: "assigned",
-      });
-      if (insertError) throw insertError;
-      setNotice("Incident assigned to the selected station.");
+      const { data, error: assignError } = await supabase.functions.invoke(
+        "assign-incident-to-station",
+        { body: { incident_id: incident.id, station_id: stationChoice } },
+      );
+      if (assignError) throw assignError;
+      if (data?.error) throw new Error(String(data.error));
+      const delivery = data?.notification_delivery;
+      setNotice(
+        delivery === "accepted_by_fcm"
+          ? "Incident assigned. The recipient device accepted the station-assignment push."
+          : "Incident assigned. The recipient app will refresh its assignment status; push delivery is not confirmed.",
+      );
       await refresh();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Could not assign incident.");
