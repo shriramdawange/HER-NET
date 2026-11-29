@@ -26,3 +26,6 @@ verify_jwt = true
 
 [functions.get-shared-location]
 verify_jwt = true
+
+[functions.list-location-requests]
+verify_jwt = true
