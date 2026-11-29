@@ -55,8 +55,8 @@ async function getFcmAccessToken(serviceAccount: ServiceAccount): Promise<string
   const pem = serviceAccount.private_key
     .replaceAll("-----BEGIN PRIVATE KEY-----", "")
     .replaceAll("-----END PRIVATE KEY-----", "")
-    .replaceAll("\\r", "")
-    .replaceAll("\\n", "")
+    .replaceAll("\r", "")
+    .replaceAll("\n", "")
     .replaceAll(" ", "");
   const privateKeyBytes = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
   const privateKey = await crypto.subtle.importKey(
@@ -121,7 +121,7 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const authorization = req.headers.get("authorization") ?? "";
-  const suppliedServiceKey = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() ?? "";
+  const suppliedServiceKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
   if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
     return json({ error: "Unauthorized" }, 401);
   }
