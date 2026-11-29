@@ -44,7 +44,7 @@ class PushNotificationService {
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
     await _localNotifications.initialize(
-      settings,
+      settings: settings,
       onDidReceiveNotificationResponse: (response) {
         scaffoldMessengerKey.currentState?.showSnackBar(
           const SnackBar(
@@ -85,10 +85,10 @@ class PushNotificationService {
     );
 
     await _localNotifications.show(
-      id,
-      title,
-      body,
-      details,
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: details,
       payload: message.data['incident_id']?.toString(),
     );
   }
