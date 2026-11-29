@@ -78,12 +78,28 @@ class _AuthScreenState extends State<_AuthScreen> {
     super.dispose();
   }
 
+  bool _isValidE164(String value) {
+    if (!value.startsWith('+')) return false;
+    final digits = value.substring(1);
+    if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) {
+      return false;
+    }
+    return digits.codeUnits.every((code) => code >= 48 && code <= 57);
+  }
+
   Future<void> _submit() async {
     if (_email.text.trim().isEmpty ||
         _password.text.isEmpty ||
         (_signUp &&
             (_name.text.trim().isEmpty ||
-                !RegExp(r'^\\+[1-9][0-9]{7,14}
+                !_isValidE164(_phone.text.trim())))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter your mobile number with country code, e.g. +919876543210.'),
+        ),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final auth = Supabase.instance.client.auth;
