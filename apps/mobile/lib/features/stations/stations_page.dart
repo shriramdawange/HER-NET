@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -340,12 +341,13 @@ class _StationsPageState extends State<StationsPage> {
                       ),
                       isThreeLine: true,
                       trailing: IconButton(
-                        tooltip: 'Open OpenStreetMap source',
+                        tooltip: 'Copy OpenStreetMap source',
                         onPressed: () {
                           final url = station['source_url']?.toString();
                           if (url != null && url.isNotEmpty) {
+                            Clipboard.setData(ClipboardData(text: url));
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Source: $url')),
+                              const SnackBar(content: Text('OSM source link copied.')),
                             );
                           }
                         },
