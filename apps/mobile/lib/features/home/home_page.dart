@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/location_service.dart';
+import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
 import '../profile/profile_page.dart';
@@ -120,6 +121,11 @@ class _HomePageState extends State<HomePage> {
             tooltip: 'Sign out',
             onPressed: () async {
               await _stopStationMonitor();
+              try {
+                await PushNotificationService.instance.unregisterCurrentDevice();
+              } catch (_) {
+                // Signing out must remain possible if token cleanup is unavailable.
+              }
               await Supabase.instance.client.auth.signOut();
             },
             icon: const Icon(Icons.logout_rounded),
