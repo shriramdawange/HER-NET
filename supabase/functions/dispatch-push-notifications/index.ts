@@ -120,9 +120,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const authorization = req.headers.get("authorization") ?? "";
-  const suppliedServiceKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
-  if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
+  // Internal server-to-server calls use a dedicated header. Supabase API
+  // gateways may normalize Authorization headers; keeping the internal key
+  // separate prevents the gateway auth context from replacing our credential.
+  const suppliedInternalKey = req.headers.get("x-hernet-internal-key") ?? "";
+  if (!serviceRoleKey || !suppliedInternalKey || !constantTimeEquals(serviceRoleKey, suppliedInternalKey)) {
     return json({ error: "Unauthorized" }, 401);
   }
   const rawServiceAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
