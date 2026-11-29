@@ -364,30 +364,10 @@ class _OverviewState extends State<_Overview> {
     );
     if (confirmed != true || !context.mounted) return;
     setState(() => _starting = true);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 16),
-            Expanded(
-              child: Text('Getting your location and creating the incident…'),
-            ),
-          ],
-        ),
-      ),
-    );
     try {
       final position = await _location.emergencyPosition();
       final result = await _repository.startEmergency(position);
       final incidentId = result['incident_id']?.toString();
-      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       if (incidentId == null) {
         throw Exception('The server did not return an incident ID.');
       }
@@ -423,7 +403,6 @@ class _OverviewState extends State<_Overview> {
         ),
       );
     } catch (error) {
-      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       // Guard `context.mounted`, not just State `mounted`, before using context.
       if (!mounted || !context.mounted) return;
       setState(() => _starting = false);
@@ -554,7 +533,24 @@ class _OverviewState extends State<_Overview> {
                     onPressed: _starting
                         ? null
                         : () => _startEmergency(context),
-                    child: Text(_starting ? 'Please wait…' : 'START SOS'),
+                    child: _starting
+                        ? const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text('GETTING LOCATION…'),
+                            ],
+                          )
+                        : const Text('START SOS'),
                   ),
                 ),
               ],
@@ -578,6 +574,60 @@ class _OverviewState extends State<_Overview> {
                   'Incident: $_activeIncidentId',
                   style: const TextStyle(fontSize: 11),
                 ),
+                if (_stationAssignment != null)
+                  Card(
+                    margin: const EdgeInsets.only(top: 12),
+                    color: const Color(0xFFEAF4FF),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.local_police_outlined, color: Color(0xFF245E9A)),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'POLICE STATION ASSIGNMENT',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _stationAssignment!['station_name']?.toString() ??
+                                'Verified police station',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                          if ((_stationAssignment!['station_city']?.toString() ?? '').isNotEmpty)
+                            Text(_stationAssignment!['station_city'].toString()),
+                          const SizedBox(height: 6),
+                          Text(
+                            switch (_stationAssignment!['status']?.toString()) {
+                              'acknowledged' => 'Station acknowledged the assignment.',
+                              'resolved' => 'Station marked its assignment resolved.',
+                              'cancelled' => 'Station assignment was cancelled.',
+                              _ => 'Assigned by HER-NET operations. Station acknowledgement is pending.',
+                            },
+                          ),
+                          if ((_stationAssignment!['emergency_phone']?.toString() ?? '').isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: SelectableText(
+                                'Station phone: ${_stationAssignment!['emergency_phone']}',
+                              ),
+                            ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Assignment in HER-NET does not confirm that officers have been dispatched. For immediate assistance in India, call 112.',
+                            style: TextStyle(fontSize: 12, color: Colors.black87),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ..._approvedConsentRequests.entries.map(
                   (entry) => ListTile(
                     dense: true,
