@@ -4,9 +4,9 @@ This directory contains the HER-NET Flutter client.
 
 ## Run on Android
 
-Generate the native Android project with the HER-NET package identifier in.gensolutions.her_net, copy google-services.json into android/app, then run flutter pub get and flutter run with your Supabase URL and publishable key.
+Generate the Android project with the valid source namespace `com.gensolutions.her_net`, then set the Android `applicationId` to `in.gensolutions.her_net` to match Firebase. Do not use `--org in.gensolutions`: `in` is a reserved Java/Kotlin keyword. Copy `google-services.json` into android/app, then run flutter pub get and flutter run with your Supabase URL and publishable key.
 
-The Android application ID must stay exactly in.gensolutions.her_net to match the Firebase Android registration.
+The Android application ID must stay exactly `in.gensolutions.her_net` to match the Firebase Android registration. The Gradle namespace and generated Kotlin package should remain `com.gensolutions.her_net`.
 
 ## Push notifications
 
