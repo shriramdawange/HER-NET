@@ -2,6 +2,7 @@ name: Flutter CI
 permissions:
   contents: read
 on:
+  workflow_dispatch:
   push:
     branches: [main, Shriram, Agent]
     paths: ['apps/mobile/**', '.github/workflows/flutter.yml']
