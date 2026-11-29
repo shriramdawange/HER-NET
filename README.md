@@ -56,13 +56,13 @@ See:
 
 ```powershell
 cd apps/mobile
-flutter create --platforms=android,ios --org in.gensolutions --project-name her_net .
+flutter create --platforms=android,ios --org com.gensolutions --project-name her_net .
 Copy-Item google-services.json android/app/google-services.json
 flutter pub get
 flutter run --dart-define=SUPABASE_URL=https://PROJECT_REF.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-The Android application ID must be `in.gensolutions.her_net` to match Firebase.
+The generated Android namespace is `com.gensolutions.her_net` (use `--org com.gensolutions`, because `in` is a reserved Java/Kotlin keyword). Keep the Gradle `applicationId` exactly `in.gensolutions.her_net` to match the existing Firebase registration.
 
 ### Police web console
 
