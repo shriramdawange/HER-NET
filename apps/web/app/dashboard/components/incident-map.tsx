@@ -11,6 +11,14 @@ type Props = {
   onSelect: (id: string) => void;
 };
 
+function incidentPoint(incident: Incident): [number, number] {
+  const isClosed = incident.status === "resolved" || incident.status === "cancelled";
+  if (isClosed && incident.initial_latitude != null && incident.initial_longitude != null) {
+    return [incident.initial_latitude, incident.initial_longitude];
+  }
+  return [incident.latitude, incident.longitude];
+}
+
 function FitView({ incidents, selectedId }: { incidents: Incident[]; selectedId: string | null }) {
   const map = useMap();
   useEffect(() => {
@@ -18,15 +26,15 @@ function FitView({ incidents, selectedId }: { incidents: Incident[]; selectedId:
     if (selected) {
       // Centre the selected marker tightly enough for operators to identify
       // the exact incident block rather than only the city-level area.
-      map.setView([selected.latitude, selected.longitude], Math.max(map.getZoom(), 15), { animate: true });
+      map.setView(incidentPoint(selected), Math.max(map.getZoom(), 15), { animate: true });
       return;
     }
     if (incidents.length === 1) {
-      map.setView([incidents[0].latitude, incidents[0].longitude], 12, { animate: true });
+      map.setView(incidentPoint(incidents[0]), 12, { animate: true });
       return;
     }
     if (incidents.length > 1) {
-      map.fitBounds(incidents.map((incident) => [incident.latitude, incident.longitude] as [number,number]), { padding: [35,35], maxZoom: 13 });
+      map.fitBounds(incidents.map(incidentPoint), { padding: [35,35], maxZoom: 13 });
     }
   }, [incidents, selectedId, map]);
   return null;
@@ -34,7 +42,7 @@ function FitView({ incidents, selectedId }: { incidents: Incident[]; selectedId:
 
 export default function IncidentMap({ incidents, stations, selectedId, onSelect }: Props) {
   const center: [number,number] = incidents.length
-    ? [incidents[0].latitude, incidents[0].longitude]
+    ? incidentPoint(incidents[0])
     : [19.8762, 75.3433];
 
   return (
@@ -66,7 +74,7 @@ export default function IncidentMap({ incidents, stations, selectedId, onSelect 
         return (
           <CircleMarker
             key={incident.id}
-            center={[incident.latitude, incident.longitude]}
+            center={incidentPoint(incident)}
             radius={selected ? 11 : 8}
             pathOptions={{ color, fillColor: color, fillOpacity: .82, weight: selected ? 4 : 2 }}
             eventHandlers={{ click: () => onSelect(incident.id) }}
