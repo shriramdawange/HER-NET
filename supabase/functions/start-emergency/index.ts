@@ -85,10 +85,27 @@ Deno.serve(async (req) => {
     latitude,
     longitude,
     accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
+    initial_latitude: latitude,
+    initial_longitude: longitude,
+    initial_accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
+    initial_location_captured_at: new Date().toISOString(),
+    initial_location_source: "sos_activation",
     trigger_type: trigger.slice(0, 40),
   }).select("id, started_at, status").single();
   if (insertError || !incident) return json({ error: "Could not create emergency session" }, 500);
   await admin.from("incident_events").insert({ emergency_id: incident.id, actor_user_id: userId, event_type: "emergency_activated", details: { trigger } });
+  const { error: initialLocationError } = await admin.from("incident_location_history").insert({
+    emergency_id: incident.id,
+    actor_user_id: userId,
+    location_type: "sos_activation",
+    latitude,
+    longitude,
+    accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
+    captured_at: incident.started_at,
+  });
+  if (initialLocationError) {
+    console.error("Could not record SOS activation location history", initialLocationError.message);
+  }
 
   const pushOutboxIds: string[] = [];
   const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
