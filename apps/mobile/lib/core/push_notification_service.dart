@@ -12,7 +12,7 @@ Future<void> herNetFirebaseBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
 }
 
-class PushNotificationService {
+class PushNotificationService with WidgetsBindingObserver {
   PushNotificationService._();
 
   static final PushNotificationService instance = PushNotificationService._();
@@ -129,6 +129,7 @@ class PushNotificationService {
           });
 
       _initialized = true;
+      WidgetsBinding.instance.addObserver(this);
       _authSubscription = Supabase.instance.client.auth.onAuthStateChange
           .listen((state) {
             if (state.session != null) {
@@ -143,6 +144,42 @@ class PushNotificationService {
       // Push setup must never stop the app or block emergency screens.
       debugPrint('HER-NET push initialisation unavailable: $error');
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _initialized &&
+        Supabase.instance.client.auth.currentUser != null) {
+      unawaited(_registerCurrentDevice());
+    }
+  }
+
+  /// Force a fresh FCM registration after a provider reports an old token as
+  /// UNREGISTERED. The token is kept on-device and stored only for this user.
+  Future<void> repairCurrentDeviceRegistration() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError('Push repair is currently supported on Android.');
+    }
+    if (!_initialized) await initialize();
+    if (!_initialized) {
+      throw Exception('HER-NET push notifications could not initialize.');
+    }
+    final settings = await FirebaseMessaging.instance.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+    if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+        settings.authorizationStatus != AuthorizationStatus.provisional) {
+      throw Exception('Allow notifications for HER-NET in Android settings first.');
+    }
+    await FirebaseMessaging.instance.deleteToken();
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Firebase did not issue a new device registration token.');
+    }
+    await _saveToken(token);
   }
 
   Future<void> _registerCurrentDevice() async {
@@ -197,6 +234,7 @@ class PushNotificationService {
   }
 
   Future<void> dispose() async {
+    WidgetsBinding.instance.removeObserver(this);
     await _tokenRefreshSubscription?.cancel();
     await _authSubscription?.cancel();
     await _foregroundSubscription?.cancel();
