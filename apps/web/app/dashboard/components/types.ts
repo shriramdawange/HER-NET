@@ -10,6 +10,9 @@ export type Incident = {
   accuracy_m: number | null;
   started_at: string;
   ended_at: string | null;
+  reporter_name: string | null;
+  reporter_email: string | null;
+  reporter_phone: string | null;
   profileName: string;
   assignment?: {
     id: string;
