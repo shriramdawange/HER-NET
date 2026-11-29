@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/hernet_repository.dart';
+import 'responder_navigation_page.dart';
 
 class RespondersPage extends StatefulWidget {
   const RespondersPage({super.key});
@@ -72,6 +73,12 @@ class _RespondersPageState extends State<RespondersPage> {
           actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
         ),
       );
+      final incidentId = incident['id']?.toString();
+      if (incidentId != null && mounted) {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ResponderNavigationPage(incidentId: incidentId),
+        ));
+      }
       if (mounted) setState(_reload);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
