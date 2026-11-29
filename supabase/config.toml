@@ -15,6 +15,12 @@ verify_jwt = true
 [functions.close-emergency]
 verify_jwt = true
 
+[functions.assign-incident-to-station]
+verify_jwt = true
+
+[functions.get-my-emergency-status]
+verify_jwt = true
+
 [functions.dispatch-notifications]
 verify_jwt = false
 
