@@ -20,6 +20,7 @@ class _ProfilePageState extends State<ProfilePage>
   bool _availabilityLoaded = false;
   bool _availabilityRefreshBusy = false;
   bool _busy = false;
+  bool _pushBusy = false;
 
   @override
   void initState() {
@@ -116,6 +117,26 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
+  Future<void> _repairPushRegistration() async {
+    if (_pushBusy) return;
+    setState(() => _pushBusy = true);
+    try {
+      await PushNotificationService.instance.repairCurrentDeviceRegistration();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This phone is registered for HER-NET push alerts again.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pushBusy = false);
+    }
+  }
+
   Future<void> _signOut() async {
     try {
       await PushNotificationService.instance.unregisterCurrentDevice();
@@ -192,6 +213,14 @@ class _ProfilePageState extends State<ProfilePage>
               ),
             ),
           ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _pushBusy ? null : _repairPushRegistration,
+          icon: _pushBusy
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.notifications_active_outlined),
+          label: Text(_pushBusy ? 'Repairing push registration…' : 'Repair this phone’s push alerts'),
+        ),
         const SizedBox(height: 12),
         Card(
           child: SwitchListTile(
