@@ -319,11 +319,25 @@ class _OverviewState extends State<_Overview> {
       });
       _startIncidentLocationStream(incidentId);
       _startConsentPolling();
+      final pushStatus = result['push_dispatch']?.toString() ?? 'unknown';
+      final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
+      final pushError = result['push_dispatch_error']?.toString();
+      final dispatchMessage = switch (pushStatus) {
+        'accepted_by_fcm' =>
+          'FCM accepted $pushAccepted alert(s). Check the recipient devices to confirm they appear.',
+        'processed_no_acceptance' =>
+          'Emergency session created, but no recipient device accepted the push alert. Call your trusted contacts directly.',
+        'queued_not_sent' =>
+          'Emergency session created, but alert dispatch failed: ${pushError ?? 'unknown dispatch error'}. Call your trusted contacts directly.',
+        'no_recipients' =>
+          'Emergency session created, but no eligible push recipients were found. Link trusted HER-NET accounts or configure SMS.',
+        _ =>
+          'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
+      };
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.',
-          ),
+          duration: const Duration(seconds: 10),
+          content: Text(dispatchMessage),
         ),
       );
     } catch (error) {
