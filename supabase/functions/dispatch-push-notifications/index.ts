@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const authorization = req.headers.get("authorization") ?? "";
-  const suppliedServiceKey = authorization.match(/^Bearer\\s+(.+)$/i)?.[1]?.trim() ?? "";
+  const suppliedServiceKey = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
   if (!serviceRoleKey || !suppliedServiceKey || !constantTimeEquals(serviceRoleKey, suppliedServiceKey)) {
     return json({ error: "Unauthorized" }, 401);
   }
