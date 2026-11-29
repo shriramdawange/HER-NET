@@ -44,16 +44,15 @@ jobs:
           import re
 
           gradle_text = gradle.read_text()
-          # Flutter templates can generate a placeholder applicationId. Replace it
-          # with the Firebase-registered package, or add one if the template omits it.
+          # Flutter templates may contain a placeholder applicationId or omit it.
           gradle_text, replacements = re.subn(
-              r'(?m)^(\\s*applicationId\\s*(?:=\\s*)?)"[^"]+"',
+              r'(?m)^(\s*applicationId\s*(?:=\s*)?)"[^"]+"',
               lambda match: match.group(1) + '"' + package_name + '"',
               gradle_text,
               count=1,
           )
           if replacements == 0:
-              default_config = re.search(r'(?m)^(\\s*)defaultConfig\\s*\\{', gradle_text)
+              default_config = re.search(r'(?m)^(\s*)defaultConfig\s*\{', gradle_text)
               if not default_config:
                   raise SystemExit('No defaultConfig block found in ' + str(gradle))
               indent = default_config.group(1) + '    '
@@ -62,7 +61,7 @@ jobs:
                             else 'applicationId "' + package_name + '"')
               )
               insert_at = default_config.end()
-              gradle_text = gradle_text[:insert_at] + '\\n' + app_id_line + gradle_text[insert_at:]
+              gradle_text = gradle_text[:insert_at] + '\n' + app_id_line + gradle_text[insert_at:]
           gradle.write_text(gradle_text)
           verified_gradle = gradle.read_text()
           valid_application_ids = [
