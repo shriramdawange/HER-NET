@@ -223,11 +223,29 @@ class HerNetRepository {
   Future<List<Map<String, dynamic>>> getStations() async {
     final rows = await _client
         .from('police_stations')
-        .select('id, name, city, region, arrival_radius_m, is_verified')
+        .select(
+          'id, name, city, region, latitude, longitude, arrival_radius_m, is_verified, is_active, verification_source',
+        )
         .eq('is_active', true)
         .eq('is_verified', true)
         .order('name')
-        .limit(100);
+        .limit(200);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  /// OpenStreetMap discovery candidates are deliberately separate from the
+  /// trusted police_stations table. These records must not be used for SOS
+  /// dispatch, station assignment or arrival check-in until manually verified.
+  Future<List<Map<String, dynamic>>> getStationCandidates() async {
+    final rows = await _client
+        .from('police_station_candidates')
+        .select(
+          'id, name, city, district, region, latitude, longitude, osm_type, osm_id, source_url, review_status, imported_at',
+        )
+        .neq('review_status', 'rejected')
+        .order('district')
+        .order('name')
+        .limit(500);
     return List<Map<String, dynamic>>.from(rows);
   }
 
