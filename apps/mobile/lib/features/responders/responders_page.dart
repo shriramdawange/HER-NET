@@ -66,7 +66,7 @@ class _RespondersPageState extends State<RespondersPage> {
           title: const Text('Request accepted'),
           content: Text(
             'You are now associated with this incident. '
-            'Authorized location: ${incident['latitude'] ?? 'not returned'} / ${incident['longitude'] ?? 'not returned'}. '
+            'Your location request has been sent to the woman. Her precise location and directions stay hidden until she approves. '
             'Follow official instructions and do not approach if unsafe.',
           ),
           actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
