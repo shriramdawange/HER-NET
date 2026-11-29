@@ -93,29 +93,72 @@ Deno.serve(async (req) => {
   });
   if (eventError) console.error("Could not write station assignment event", eventError.message);
 
-  const { data: notification, error: queueError } = await admin
+  // Notify the person who activated SOS and station members who have an
+  // active HER-NET push device. Push payloads contain no incident coordinates.
+  const { data: stationMembers, error: membersError } = await admin
+    .from("admin_memberships")
+    .select("user_id")
+    .eq("station_id", station.id)
+    .eq("is_active", true);
+  if (membersError) {
+    console.error("Could not resolve assigned-station members", membersError.message);
+  }
+
+  const stationMemberIds = [...new Set((stationMembers ?? [])
+    .map((row) => String(row.user_id))
+    .filter((id) => id !== incident.user_id))];
+  let stationPushRecipientIds: string[] = [];
+  if (stationMemberIds.length > 0) {
+    const { data: memberDevices, error: deviceError } = await admin
+      .from("device_push_tokens")
+      .select("user_id")
+      .in("user_id", stationMemberIds)
+      .eq("is_active", true);
+    if (deviceError) {
+      console.error("Could not resolve station-member push devices", deviceError.message);
+    } else {
+      stationPushRecipientIds = [...new Set((memberDevices ?? []).map((row) => String(row.user_id)))];
+    }
+  }
+
+  const notificationRows = [{
+    user_id: incident.user_id,
+    contact_id: null,
+    event_type: "police_station_assignment",
+    channel: "fcm_push",
+    payload: {
+      title: "Police station assigned",
+      message: "Your active HER-NET incident has been assigned to " + station.name + ". Open HER-NET to see the assignment status.",
+      incident_id: incident.id,
+      station_name: station.name,
+      recipient_type: "incident_owner",
+    },
+  }, ...stationPushRecipientIds.map((userId) => ({
+    user_id: userId,
+    contact_id: null,
+    event_type: "police_station_assignment",
+    channel: "fcm_push",
+    payload: {
+      title: "New incident assigned to your station",
+      message: "A safety incident has been assigned to your police station. Open the HER-NET command center to review it.",
+      incident_id: incident.id,
+      station_name: station.name,
+      recipient_type: "station_member",
+    },
+  }))];
+
+  const { data: notifications, error: queueError } = await admin
     .from("notification_outbox")
-    .insert({
-      user_id: incident.user_id,
-      contact_id: null,
-      event_type: "police_station_assignment",
-      channel: "fcm_push",
-      payload: {
-        title: "Police station assigned",
-        message: "Your active HER-NET incident has been assigned to " + station.name + ". Open HER-NET for the latest status.",
-        incident_id: incident.id,
-        station_name: station.name,
-      },
-    })
-    .select("id")
-    .single();
+    .insert(notificationRows)
+    .select("id");
 
   let notificationDelivery = "not_queued";
   let notificationError: string | null = null;
-  if (queueError || !notification) {
-    console.error("Could not queue station assignment notification", queueError?.message ?? "No outbox row returned");
-    notificationError = "Notification could not be queued.";
+  if (queueError || !notifications?.length) {
+    console.error("Could not queue station assignment notifications", queueError?.message ?? "No outbox rows returned");
+    notificationError = "Assignment was saved, but notification events could not be queued.";
   } else {
+    const outboxIds = notifications.map((row) => String(row.id));
     try {
       const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
         method: "POST",
@@ -124,13 +167,16 @@ Deno.serve(async (req) => {
           "x-hernet-internal-key": serviceKey,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ outbox_ids: [notification.id] }),
+        body: JSON.stringify({ outbox_ids: outboxIds }),
       });
       const result = await response.json().catch(() => ({}));
       if (response.ok) {
         notificationDelivery = Number(result.accepted_by_fcm ?? 0) > 0
           ? "accepted_by_fcm"
           : "processed_no_acceptance";
+        if (notificationDelivery === "processed_no_acceptance") {
+          notificationError = "The assignment was saved, but FCM did not accept a recipient notification.";
+        }
       } else {
         notificationDelivery = "queued_not_sent";
         notificationError = String(result.error ?? "Push dispatcher returned " + response.status).slice(0, 300);
@@ -140,7 +186,7 @@ Deno.serve(async (req) => {
           provider_status: "dispatch_failed",
           last_attempt_at: now,
           last_error: notificationError,
-        }).eq("id", notification.id).eq("status", "queued");
+        }).in("id", outboxIds).eq("status", "queued");
       }
     } catch (error) {
       notificationDelivery = "queued_not_sent";
@@ -151,7 +197,7 @@ Deno.serve(async (req) => {
         provider_status: "dispatch_failed",
         last_attempt_at: now,
         last_error: notificationError,
-      }).eq("id", notification.id).eq("status", "queued");
+      }).in("id", outboxIds).eq("status", "queued");
     }
   }
 
