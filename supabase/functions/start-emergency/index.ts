@@ -14,6 +14,56 @@ const distanceMeters = (aLat: number, aLng: number, bLat: number, bLng: number) 
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
+async function dispatchSmsQueue(url: string, anonKey: string, outboxIds: string[]) {
+  if (outboxIds.length === 0) return { status: "no_recipients", accepted_by_twilio: 0 };
+  const dispatchSecret = Deno.env.get("HER_NET_DISPATCH_SECRET");
+  if (!dispatchSecret) {
+    return {
+      status: "not_configured",
+      accepted_by_twilio: 0,
+      queued: outboxIds.length,
+      error: "HER_NET_DISPATCH_SECRET is not configured.",
+    };
+  }
+  try {
+    const response = await fetch(url + "/functions/v1/dispatch-notifications", {
+      method: "POST",
+      headers: {
+        apikey: anonKey,
+        "x-hernet-dispatch-secret": dispatchSecret,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ outbox_ids: outboxIds }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const errorMessage = String(result.error ?? "SMS dispatcher returned " + response.status).slice(0, 400);
+      console.error("SMS dispatcher returned", response.status, errorMessage);
+      return {
+        status: response.status === 503 ? "not_configured" : "queued_not_sent",
+        accepted_by_twilio: 0,
+        queued: outboxIds.length,
+        error: errorMessage,
+      };
+    }
+    return {
+      status: "processed",
+      accepted_by_twilio: Number(result.accepted_by_twilio ?? 0),
+      failed: Number(result.failed ?? 0),
+      queued: 0,
+    };
+  } catch (error) {
+    const errorMessage = String(error).slice(0, 400);
+    console.error("SMS dispatcher could not be reached", errorMessage);
+    return {
+      status: "queued_not_sent",
+      accepted_by_twilio: 0,
+      queued: outboxIds.length,
+      error: errorMessage,
+    };
+  }
+}
+
 async function dispatchPushQueue(url: string, anonKey: string, serviceKey: string, outboxIds: string[]) {
   if (outboxIds.length === 0) return { status: "no_recipients", accepted_by_fcm: 0 };
   try {
@@ -108,13 +158,13 @@ Deno.serve(async (req) => {
   }
 
   const pushOutboxIds: string[] = [];
+  const smsOutboxIds: string[] = [];
   const { data: contacts, error: contactsError } = await admin.from("emergency_contacts")
     .select("id, contact_user_id").eq("user_id", userId).eq("notify_on_sos", true);
   if (contactsError) console.error("Could not read SOS contacts", contactsError.message);
-  // FCM can only reach an installed HER-NET account. Phone-only contacts are
-  // intentionally not sent to the push dispatcher; SMS is a separate provider.
   const linkedContacts = (contacts ?? []).filter((contact) => Boolean(contact.contact_user_id));
   const phoneOnlyContacts = (contacts ?? []).filter((contact) => !contact.contact_user_id);
+
   if (linkedContacts.length) {
     const { data: familyRows, error: queueError } = await admin.from("notification_outbox").insert(linkedContacts.map((contact) => ({
       user_id: userId, contact_id: contact.id, event_type: "emergency_sos", channel: "fcm_push",
@@ -122,6 +172,23 @@ Deno.serve(async (req) => {
     }))).select("id");
     if (queueError) console.error("Could not queue family push alerts", queueError.message);
     if (familyRows) pushOutboxIds.push(...familyRows.map((row) => String(row.id)));
+  }
+
+  // Phone-only contacts cannot receive FCM. Queue them on a distinct SMS
+  // channel so the Twilio worker never consumes FCM rows or vice versa.
+  if (phoneOnlyContacts.length) {
+    const { data: smsRows, error: smsQueueError } = await admin.from("notification_outbox").insert(phoneOnlyContacts.map((contact) => ({
+      user_id: userId,
+      contact_id: contact.id,
+      event_type: "emergency_sos",
+      channel: "twilio_sms",
+      payload: {
+        incident_id: incident.id,
+        message: "HER-NET SOS ALERT: " + reporterName + " activated an emergency alert. Please contact them immediately. Open HER-NET for authorized updates. A police dispatch is not confirmed by this message.",
+      },
+    }))).select("id");
+    if (smsQueueError) console.error("Could not queue phone-only contact SMS alerts", smsQueueError.message);
+    if (smsRows) smsOutboxIds.push(...smsRows.map((row) => String(row.id)));
   }
 
   // Responder availability is account-persistent, but a location must be
@@ -201,6 +268,7 @@ Deno.serve(async (req) => {
     }
   }
   const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
+  const smsDispatch = await dispatchSmsQueue(url, anonKey, smsOutboxIds);
   if (pushDispatch.status === "queued_not_sent" && pushOutboxIds.length > 0) {
     const { error: deliveryUpdateError } = await admin.from("notification_outbox").update({
       status: "failed",
@@ -221,7 +289,12 @@ Deno.serve(async (req) => {
     responder_location_freshness_hours: 24,
     responder_notifications_queued: selected.length, contact_notifications_queued: linkedContacts.length,
     phone_only_contacts_notified_by_push: 0,
-    phone_only_contacts_need_sms: phoneOnlyContacts.length,
+    phone_only_contacts_queued_for_sms: smsOutboxIds.length,
+    phone_only_contacts_need_sms: smsDispatch.status === "processed" ? 0 : smsDispatch.queued ?? phoneOnlyContacts.length,
+    sms_dispatch: smsDispatch.status,
+    sms_accepted_by_twilio: smsDispatch.accepted_by_twilio ?? 0,
+    sms_dispatch_failed: smsDispatch.failed ?? 0,
+    sms_dispatch_error: smsDispatch.error ?? null,
     push_dispatch: pushDispatch.status, push_accepted_by_fcm: pushDispatch.accepted_by_fcm,
     push_dispatch_failed: pushDispatch.failed ?? 0, push_dispatch_skipped: pushDispatch.skipped ?? 0,
     push_dispatch_error: pushDispatch.error ?? null,
