@@ -51,5 +51,30 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (error || !updated) return json({ error: "Incident not found or no longer active" }, 404);
-  return json({ accepted: true, incident_id: updated.id, status: updated.status });
+
+  const { error: historyError } = await admin.from("incident_location_history").insert({
+    emergency_id: updated.id,
+    actor_user_id: authData.user.id,
+    location_type: "live_update",
+    latitude,
+    longitude,
+    accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
+    captured_at: new Date().toISOString(),
+  });
+  if (historyError) {
+    console.error("Could not append live incident location history", historyError.message);
+    return json({
+      accepted: true,
+      history_recorded: false,
+      incident_id: updated.id,
+      status: updated.status,
+      warning: "Live location updated, but the investigation location log could not be appended.",
+    }, 202);
+  }
+  return json({
+    accepted: true,
+    history_recorded: true,
+    incident_id: updated.id,
+    status: updated.status,
+  });
 });
