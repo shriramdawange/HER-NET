@@ -384,7 +384,9 @@ class _OverviewState extends State<_Overview> {
       final pushStatus = result['push_dispatch']?.toString() ?? 'unknown';
       final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
       final pushError = result['push_dispatch_error']?.toString();
-      final dispatchMessage = switch (pushStatus) {
+      final phoneOnlyCount =
+          (result['phone_only_contacts_need_sms'] as num?)?.toInt() ?? 0;
+      var dispatchMessage = switch (pushStatus) {
         'accepted_by_fcm' =>
           'FCM accepted $pushAccepted alert(s). Check the recipient devices to confirm they appear.',
         'processed_no_acceptance' =>
@@ -396,9 +398,13 @@ class _OverviewState extends State<_Overview> {
         _ =>
           'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
       };
+      if (phoneOnlyCount > 0) {
+        dispatchMessage +=
+            ' $phoneOnlyCount phone-only contact(s) cannot receive app push alerts; link their HER-NET account or configure SMS.';
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          duration: const Duration(seconds: 10),
+          duration: const Duration(seconds: 12),
           content: Text(dispatchMessage),
         ),
       );
