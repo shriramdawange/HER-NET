@@ -44,10 +44,10 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
             FlutterMap(
               options: MapOptions(initialCenter: LatLng(position.latitude, position.longitude), initialZoom: 16),
               children: [
-                TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'in.gensolutions.hernet'),
+                TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'in.gensolutions.her_net'),
                 CircleLayer(circles: [CircleMarker(
                   point: LatLng(position.latitude, position.longitude),
-                  radius: position.accuracy.clamp(5, 500), useRadiusInMeter: true,
+                  radius: position.accuracy.clamp(5, 500).toDouble(), useRadiusInMeter: true,
                   color: const Color(0x332D8CFF), borderColor: const Color(0xFF2878D0), borderStrokeWidth: 1.5,
                 )]),
                 MarkerLayer(markers: [Marker(
