@@ -101,24 +101,40 @@ Deno.serve(async (req) => {
   const presenceRows = (presences ?? []).filter((presence) => presence.user_id !== userId);
   const candidateUserIds = [...new Set(presenceRows.map((presence) => String(presence.user_id)))];
   let approvedResponderIds = new Set<string>();
+  let activeDeviceResponderIds = new Set<string>();
   if (candidateUserIds.length > 0) {
-    // Batch the approval lookup. A serial query per responder made SOS dispatch
-    // slow and could exhaust the Edge Function execution window with many users.
-    const { data: approvals, error: approvalError } = await admin
-      .from("responder_verifications")
-      .select("user_id")
-      .in("user_id", candidateUserIds)
-      .eq("status", "approved");
+    // Batch approval and device checks. A serial query per responder made SOS
+    // dispatch slow and could offer help to signed-out or uninstalled devices.
+    const [{ data: approvals, error: approvalError }, { data: devices, error: deviceError }] =
+      await Promise.all([
+        admin
+          .from("responder_verifications")
+          .select("user_id")
+          .in("user_id", candidateUserIds)
+          .eq("status", "approved"),
+        admin
+          .from("device_push_tokens")
+          .select("user_id")
+          .in("user_id", candidateUserIds)
+          .eq("is_active", true),
+      ]);
     if (approvalError) {
       console.error("Could not verify responder approvals", approvalError.message);
     } else {
       approvedResponderIds = new Set((approvals ?? []).map((row) => String(row.user_id)));
     }
+    if (deviceError) {
+      console.error("Could not verify responder push devices", deviceError.message);
+    } else {
+      activeDeviceResponderIds = new Set((devices ?? []).map((row) => String(row.user_id)));
+    }
   }
 
   const candidates: Array<{ user_id: string; meters: number }> = [];
   for (const presence of presenceRows) {
-    if (!approvedResponderIds.has(String(presence.user_id))) continue;
+    const responderId = String(presence.user_id);
+    if (!approvedResponderIds.has(responderId)) continue;
+    if (!activeDeviceResponderIds.has(responderId)) continue;
     const meters = distanceMeters(latitude, longitude, presence.last_latitude, presence.last_longitude);
     if (meters <= 5000) candidates.push({ user_id: String(presence.user_id), meters });
   }
