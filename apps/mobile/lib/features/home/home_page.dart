@@ -152,6 +152,9 @@ class _OverviewState extends State<_Overview> {
   String? _activeIncidentId;
   bool _starting = false;
   bool _closing = false;
+  Timer? _consentPollTimer;
+  final Set<String> _seenConsentRequests = {};
+  bool _checkingConsent = false;
 
   @override
   void initState() {
@@ -164,8 +167,49 @@ class _OverviewState extends State<_Overview> {
       final session = await _repository.getMyActiveSession();
       if (!mounted || session == null) return;
       setState(() => _activeIncidentId = session['id']?.toString());
-      if (_activeIncidentId != null) _startIncidentLocationStream(_activeIncidentId!);
+      if (_activeIncidentId != null) {
+        _startIncidentLocationStream(_activeIncidentId!);
+        _startConsentPolling();
+      }
     } catch (_) {}
+  }
+
+  void _startConsentPolling() {
+    _consentPollTimer?.cancel();
+    _consentPollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkLocationConsent());
+    _checkLocationConsent();
+  }
+
+  Future<void> _checkLocationConsent() async {
+    final incidentId = _activeIncidentId;
+    if (incidentId == null || _checkingConsent || !mounted) return;
+    _checkingConsent = true;
+    try {
+      final requests = await _repository.getPendingLocationRequests(incidentId);
+      for (final request in requests) {
+        final id = request['id']?.toString();
+        if (id == null || !_seenConsentRequests.add(id) || !mounted) continue;
+        final responder = request['responder_name']?.toString() ?? 'A verified responder';
+        final allow = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Share your live location?'),
+            content: Text('$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow location')),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
+      }
+    } catch (_) {
+      // The next foreground poll retries; no coordinates are exposed on failure.
+    } finally {
+      _checkingConsent = false;
+    }
   }
 
   void _startIncidentLocationStream(String incidentId) {
@@ -221,6 +265,7 @@ class _OverviewState extends State<_Overview> {
         _starting = false;
       });
       _startIncidentLocationStream(incidentId);
+      _startConsentPolling();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Emergency session created. Contact alerts queued: ${result['contact_notifications_queued'] ?? 0}.')),
       );
@@ -252,6 +297,8 @@ class _OverviewState extends State<_Overview> {
     setState(() => _closing = true);
     try {
       await _repository.closeEmergency(incidentId);
+      _consentPollTimer?.cancel();
+      _consentPollTimer = null;
       await _incidentSubscription?.cancel();
       _incidentSubscription = null;
       if (!mounted) return;
@@ -271,6 +318,7 @@ class _OverviewState extends State<_Overview> {
   @override
   void dispose() {
     _incidentSubscription?.cancel();
+    _consentPollTimer?.cancel();
     super.dispose();
   }
 
