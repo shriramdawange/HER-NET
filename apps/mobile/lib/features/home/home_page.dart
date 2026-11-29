@@ -442,19 +442,63 @@ class _OverviewState extends State<_Overview> {
             children: [
               const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
               const SizedBox(height: 8),
-              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
-              ..._approvedConsentRequests.entries.map((entry) => ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text('Sharing live location with ${entry.value}'),
-                trailing: TextButton(onPressed: () => _revokeLocationAccess(entry.key), child: const Text('Revoke')),
-              )),
-              const SizedBox(height: 12),
-              SizedBox(width: double.infinity,
-                child: FilledButton(
-                  onPressed: _closing ? null : _closeEmergency,
-                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
+              if (_activeIncidentId == null) ...[
+                Text(
+                  'Need help right now?',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Start an SOS to create an emergency session and request alerts for your linked trusted contacts and eligible approved responders. HER-NET does not dispatch police or guarantee delivery.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFC62862),
+                      minimumSize: const Size.fromHeight(56),
+                    ),
+                    onPressed: _starting ? null : () => _startEmergency(context),
+                    icon: const Icon(Icons.warning_amber_rounded),
+                    label: Text(_starting ? 'CREATING SOS…' : 'ACTIVATE SOS'),
+                  ),
+                ),
+              ] else ...[
+                const Text(
+                  'Emergency session active. Keep this screen available while location updates continue in the foreground.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFC62862),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  'Incident: ${_activeIncidentId!}',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                ..._approvedConsentRequests.entries.map((entry) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Sharing live location with ${entry.value}'),
+                  trailing: TextButton(
+                    onPressed: () => _revokeLocationAccess(entry.key),
+                    child: const Text('Revoke'),
+                  ),
                 )),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _closing ? null : _closeEmergency,
+                    child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
