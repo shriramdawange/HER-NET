@@ -44,6 +44,7 @@ HER-NET is a Flutter-based women's safety and community emergency response platf
 - Shake-to-SOS, recording/evidence upload and background location monitoring remain future work.
 
 See:
+- `docs/MAHARASHTRA_POLICE_STATION_DATA.md` — OSM discovery import, verification workflow and station-intelligence boundaries.
 - `docs/IMPLEMENTATION_STATUS.md`
 - `docs/SAFETY_AND_PRIVACY.md`
 - `docs/ROADMAP.md`
