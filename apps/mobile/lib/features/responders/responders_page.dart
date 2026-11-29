@@ -67,7 +67,7 @@ class _RespondersPageState extends State<RespondersPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Request accepted'),
-          content: Text(
+          content: const Text(
             'You are now associated with this incident. '
             'Your location request has been sent to the woman. Her precise location and directions stay hidden until she approves. '
             'Follow official instructions and do not approach if unsafe.',
@@ -82,9 +82,11 @@ class _RespondersPageState extends State<RespondersPage> {
       );
       final incidentId = incident['id']?.toString();
       if (incidentId != null && mounted) {
-        await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ResponderNavigationPage(incidentId: incidentId),
-        ));
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ResponderNavigationPage(incidentId: incidentId),
+          ),
+        );
       }
       if (mounted) setState(_reload);
     } catch (error) {

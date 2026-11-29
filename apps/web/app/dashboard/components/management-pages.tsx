@@ -3,6 +3,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
+type ResponderRow = {
+  user_id: string;
+  is_available: boolean;
+  updated_at: string;
+  display_name: string;
+  verification: {
+    user_id: string;
+    status: string;
+    verified_at: string | null;
+    verified_by: string | null;
+    notes: string | null;
+    created_at: string;
+  } | null;
+};
+
+type AuditRow = {
+  id: string;
+  actor_user_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  station_id: string | null;
+  details: unknown;
+  created_at: string;
+};
 type Person = {
   id: string;
   email: string | null;
@@ -48,7 +73,7 @@ export function UserAccessPage() {
     setLoading(false);
   },[supabase,search]);
 
-  useEffect(() => { void reload(); },[reload]);
+  useEffect(() => { queueMicrotask(() => { void reload(); }); },[reload]);
 
   const memberByUser = new Map(memberships.map((membership) => [membership.user_id,membership]));
   const choose = (person:Person) => {
@@ -155,7 +180,7 @@ export function UserAccessPage() {
 
 export function ResponderReviewPage() {
   const supabase = useMemo(() => createClient(),[]);
-  const [rows,setRows] = useState<any[]>([]);
+  const [rows,setRows] = useState<ResponderRow[]>([]);
   const [loading,setLoading] = useState(true);
   const [busyId,setBusyId] = useState<string|null>(null);
   const [error,setError] = useState<string|null>(null);
@@ -178,11 +203,11 @@ export function ResponderReviewPage() {
       ...item,
       display_name:names.get(item.user_id) ?? "HER-NET user",
       verification:checks.get(item.user_id) ?? null,
-    })));
+    })) as ResponderRow[]);
     setLoading(false);
   },[supabase]);
 
-  useEffect(()=>{void reload();},[reload]);
+  useEffect(()=>{queueMicrotask(()=>{void reload();});},[reload]);
 
   const setStatus = async (userId:string,status:"approved"|"rejected"|"pending") => {
     setBusyId(userId); setError(null);
@@ -248,7 +273,7 @@ export function StationDirectoryPage() {
     if(loadError)setError(loadError.message);else setStations((data??[]) as Station[]);
     setLoading(false);
   },[supabase]);
-  useEffect(()=>{void reload();},[reload]);
+  useEffect(()=>{queueMicrotask(()=>{void reload();});},[reload]);
 
   const createStation = async()=>{
     const lat=Number(form.latitude),lng=Number(form.longitude),radius=Number(form.radius);
@@ -339,7 +364,7 @@ export function StationDirectoryPage() {
 
 export function AuditTrailPage() {
   const supabase=useMemo(()=>createClient(),[]);
-  const [rows,setRows]=useState<any[]>([]);
+  const [rows,setRows]=useState<AuditRow[]>([]);
   const [loading,setLoading]=useState(true);
   const [connected,setConnected]=useState(false);
   const [error,setError]=useState<string|null>(null);
@@ -353,7 +378,7 @@ export function AuditTrailPage() {
   },[supabase]);
 
   useEffect(()=>{
-    void reload();
+    queueMicrotask(()=>{void reload();});
     const channel=supabase.channel("hernet-admin-audit")
       .on("postgres_changes",{event:"INSERT",schema:"public",table:"admin_audit_logs"},()=>void reload())
       .subscribe(status=>setConnected(status==="SUBSCRIBED"));
@@ -382,3 +407,9 @@ export function AuditTrailPage() {
     </>
   );
 }
+
+
+
+
+
+

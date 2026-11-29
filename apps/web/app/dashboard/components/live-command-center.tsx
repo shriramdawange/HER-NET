@@ -29,7 +29,7 @@ const timeAgo = (value: string) => {
 
 const shortId = (id: string) => id.slice(0,8).toUpperCase();
 
-export function LiveCommandCenter({ role, stationId }: Props) {
+export function LiveCommandCenter({ role }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [incidents,setIncidents] = useState<Incident[]>([]);
   const [stations,setStations] = useState<PoliceStation[]>([]);
@@ -76,9 +76,13 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     if (offerResult.error) throw offerResult.error;
     if (stationResult.error) throw stationResult.error;
 
-    const assignmentByIncident = new Map<string, any>();
+    type AssignmentRow = NonNullable<Incident["assignment"]> & {
+      emergency_id: string;
+      police_stations?: { name?: string; city?: string } | null;
+    };
+    const assignmentByIncident = new Map<string, AssignmentRow>();
     for (const assignment of assignmentResult.data ?? []) {
-      assignmentByIncident.set(assignment.emergency_id, assignment);
+      assignmentByIncident.set(assignment.emergency_id, assignment as unknown as AssignmentRow);
     }
     const profileByUser = new Map<string, string>();
     for (const profile of profileResult.data ?? []) {
@@ -118,19 +122,6 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       : mapped[0]?.id ?? null);
   },[supabase]);
 
-  const loadTimeline = useCallback(async (incidentId: string) => {
-    const { data, error: timelineError } = await supabase
-      .from("incident_events")
-      .select("id,event_type,created_at,details")
-      .eq("emergency_id",incidentId)
-      .order("created_at",{ascending:false})
-      .limit(12);
-    if (timelineError) {
-      setTimeline([]);
-      return;
-    }
-    setTimeline((data ?? []) as TimelineEvent[]);
-  },[supabase]);
 
   useEffect(() => {
     let alive = true;
@@ -169,9 +160,25 @@ export function LiveCommandCenter({ role, stationId }: Props) {
   },[refresh,supabase]);
 
   useEffect(() => {
-    if (selectedId) void loadTimeline(selectedId);
-    else setTimeline([]);
-  },[selectedId,loadTimeline]);
+    let cancelled = false;
+    async function run() {
+      if (!selectedId) {
+        if (!cancelled) setTimeline([]);
+        return;
+      }
+      const { data, error } = await supabase
+        .from("incident_events")
+        .select("id,event_type,created_at,details")
+        .eq("emergency_id", selectedId)
+        .order("created_at", { ascending: false })
+        .limit(12);
+      if (cancelled) return;
+      if (error) { setTimeline([]); return; }
+      setTimeline((data ?? []) as TimelineEvent[]);
+    }
+    void run();
+    return () => { cancelled = true; };
+  },[selectedId, supabase]);
 
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
   const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
@@ -184,7 +191,6 @@ export function LiveCommandCenter({ role, stationId }: Props) {
   const resolvedToday = incidents.filter((incident) =>
     incident.status === "resolved" && new Date(incident.ended_at ?? incident.started_at).toDateString() === new Date().toDateString()
   ).length;
-  const assignedCount = incidents.filter((incident) => incident.assignment && incident.assignment.status !== "resolved").length;
   const responderCount = incidents.reduce((sum,incident) => sum + incident.respondersAccepted,0);
 
   const assign = async (incident: Incident) => {
@@ -363,3 +369,9 @@ export function LiveCommandCenter({ role, stationId }: Props) {
     </>
   );
 }
+
+
+
+
+
+

@@ -203,7 +203,10 @@ class _OverviewState extends State<_Overview> {
 
   void _startConsentPolling() {
     _consentPollTimer?.cancel();
-    _consentPollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkLocationConsent());
+    _consentPollTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkLocationConsent(),
+    );
     _checkLocationConsent();
   }
 
@@ -216,9 +219,12 @@ class _OverviewState extends State<_Overview> {
       for (final request in requests) {
         final id = request['id']?.toString();
         if (id == null || !mounted) continue;
-        final responder = request['responder_name']?.toString() ?? 'A verified responder';
+        final responder =
+            request['responder_name']?.toString() ?? 'A verified responder';
         if (request['status'] == 'approved') {
-          if (_approvedConsentRequests[id] != responder) setState(() => _approvedConsentRequests[id] = responder);
+          if (_approvedConsentRequests[id] != responder) {
+            setState(() => _approvedConsentRequests[id] = responder);
+          }
           continue;
         }
         if (!_seenConsentRequests.add(id)) continue;
@@ -227,16 +233,29 @@ class _OverviewState extends State<_Overview> {
           barrierDismissible: false,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Share your live location?'),
-            content: Text('$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.'),
+            content: Text(
+              '$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.',
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
-              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow location')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Deny'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Allow location'),
+              ),
             ],
           ),
         );
         if (!mounted) return;
-        await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
-        if (allow == true && mounted) setState(() => _approvedConsentRequests[id] = responder);
+        await _repository.respondToLocationRequest(
+          id,
+          allow == true ? 'approve' : 'reject',
+        );
+        if (allow == true && mounted) {
+          setState(() => _approvedConsentRequests[id] = responder);
+        }
       }
     } catch (_) {
       // The next foreground poll retries; no coordinates are exposed on failure.
@@ -344,7 +363,11 @@ class _OverviewState extends State<_Overview> {
       await _repository.respondToLocationRequest(requestId, 'revoke');
       if (mounted) setState(() => _approvedConsentRequests.remove(requestId));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     }
   }
 
@@ -420,31 +443,85 @@ class _OverviewState extends State<_Overview> {
       const SizedBox(height: 18),
       const CurrentLocationMap(height: 230),
       const SizedBox(height: 18),
-      Card(
-        color: const Color(0xFFFFECF5),
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            children: [
-              const Icon(Icons.sos_rounded, color: Color(0xFFD51F6D), size: 38),
-              const SizedBox(height: 8),
-              Text('Incident: ${_activeIncidentId!}', style: const TextStyle(fontSize: 11)),
-              ..._approvedConsentRequests.entries.map((entry) => ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text('Sharing live location with ${entry.value}'),
-                trailing: TextButton(onPressed: () => _revokeLocationAccess(entry.key), child: const Text('Revoke')),
-              )),
-              const SizedBox(height: 12),
-              SizedBox(width: double.infinity,
-                child: FilledButton(
-                  onPressed: _closing ? null : _closeEmergency,
-                  child: Text(_closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
-                )),
-            ],
+      if (_activeIncidentId == null)
+        Card(
+          color: const Color(0xFFFFECF5),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.sos_rounded,
+                  color: Color(0xFFD51F6D),
+                  size: 38,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Need help?',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'HER-NET will create an incident and queue alerts for configured contacts. '
+                  'This prototype does not dispatch police or guarantee message delivery.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _starting
+                        ? null
+                        : () => _startEmergency(context),
+                    child: Text(_starting ? 'Please wait…' : 'START SOS'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      if (_activeIncidentId != null)
+        Card(
+          color: const Color(0xFFFFECF5),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.sos_rounded,
+                  color: Color(0xFFD51F6D),
+                  size: 38,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Incident: $_activeIncidentId',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                ..._approvedConsentRequests.entries.map(
+                  (entry) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Sharing live location with ${entry.value}'),
+                    trailing: TextButton(
+                      onPressed: () => _revokeLocationAccess(entry.key),
+                      child: const Text('Revoke'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _closing ? null : _closeEmergency,
+                    child: Text(
+                      _closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION",
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       const SizedBox(height: 16),
       Card(
         child: SwitchListTile(
@@ -478,7 +555,8 @@ class _OverviewState extends State<_Overview> {
       const _InfoCard(
         icon: Icons.lock_outline,
         title: 'Your location stays private',
-        description: 'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
+        description:
+            'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
