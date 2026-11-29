@@ -185,6 +185,9 @@ class _OverviewState extends State<_Overview> {
   bool _starting = false;
   bool _closing = false;
   Timer? _consentPollTimer;
+  Timer? _assignmentPollTimer;
+  bool _checkingAssignment = false;
+  Map<String, dynamic>? _stationAssignment;
   final Set<String> _seenConsentRequests = {};
   final Map<String, String> _approvedConsentRequests = {};
   bool _checkingConsent = false;
@@ -197,14 +200,67 @@ class _OverviewState extends State<_Overview> {
 
   Future<void> _restoreActiveSession() async {
     try {
-      final session = await _repository.getMyActiveSession();
-      if (!mounted || session == null) return;
-      setState(() => _activeIncidentId = session['id']?.toString());
-      if (_activeIncidentId != null) {
-        _startIncidentLocationStream(_activeIncidentId!);
-        _startConsentPolling();
-      }
+      final status = await _repository.getMyActiveEmergencyStatus();
+      if (!mounted || status['active'] != true) return;
+      final incident = Map<String, dynamic>.from(status['incident'] as Map);
+      final incidentId = incident['id']?.toString();
+      if (incidentId == null) return;
+      final rawAssignment = status['station_assignment'];
+      setState(() {
+        _activeIncidentId = incidentId;
+        _stationAssignment = rawAssignment is Map
+            ? Map<String, dynamic>.from(rawAssignment)
+            : null;
+      });
+      _startIncidentLocationStream(incidentId);
+      _startConsentPolling();
+      _startAssignmentPolling();
+      _startAssignmentPolling();
     } catch (_) {}
+  }
+
+  void _startAssignmentPolling() {
+    _assignmentPollTimer?.cancel();
+    unawaited(_refreshAssignmentStatus());
+    _assignmentPollTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_refreshAssignmentStatus()),
+    );
+  }
+
+  Future<void> _refreshAssignmentStatus() async {
+    if (_checkingAssignment || _activeIncidentId == null || !mounted) return;
+    _checkingAssignment = true;
+    try {
+      final status = await _repository.getMyActiveEmergencyStatus();
+      if (!mounted || status['active'] != true) return;
+      final incident = Map<String, dynamic>.from(status['incident'] as Map);
+      if (incident['id']?.toString() != _activeIncidentId) return;
+      final rawAssignment = status['station_assignment'];
+      final nextAssignment = rawAssignment is Map
+          ? Map<String, dynamic>.from(rawAssignment)
+          : null;
+      if (!_sameStationAssignment(_stationAssignment, nextAssignment)) {
+        setState(() => _stationAssignment = nextAssignment);
+      }
+    } catch (_) {
+      // A brief network outage must not dismiss the active SOS card.
+    } finally {
+      _checkingAssignment = false;
+    }
+  }
+
+  bool _sameStationAssignment(
+    Map<String, dynamic>? current,
+    Map<String, dynamic>? next,
+  ) {
+    if (identical(current, next)) return true;
+    if (current == null || next == null) return current == next;
+    const keys = ['id', 'status', 'station_name', 'station_city', 'emergency_phone', 'acknowledged_at', 'resolved_at'];
+    for (final key in keys) {
+      if (current[key]?.toString() != next[key]?.toString()) return false;
+    }
+    return true;
   }
 
   void _startConsentPolling() {
@@ -291,8 +347,8 @@ class _OverviewState extends State<_Overview> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Start emergency session?'),
         content: const Text(
-          'HER-NET will create an incident and queue alerts for configured contacts. '
-          'This prototype does not dispatch police or guarantee message delivery.',
+          'HER-NET will create an incident and attempt to alert linked trusted contacts and eligible nearby responders. '
+          'A police-station assignment is not an emergency-services dispatch. Call 112 for immediate help.',
         ),
         actions: [
           TextButton(
@@ -328,7 +384,7 @@ class _OverviewState extends State<_Overview> {
       ),
     );
     try {
-      final position = await _location.currentPosition();
+      final position = await _location.emergencyPosition();
       final result = await _repository.startEmergency(position);
       final incidentId = result['incident_id']?.toString();
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
@@ -340,6 +396,7 @@ class _OverviewState extends State<_Overview> {
       if (!mounted || !context.mounted) return;
       setState(() {
         _activeIncidentId = incidentId;
+        _stationAssignment = null;
         _starting = false;
       });
       _startIncidentLocationStream(incidentId);
@@ -353,7 +410,7 @@ class _OverviewState extends State<_Overview> {
         'processed_no_acceptance' =>
           'Emergency session created, but no recipient device accepted the push alert. Call your trusted contacts directly.',
         'queued_not_sent' =>
-          'Emergency session created, but alert dispatch failed: ${pushError ?? 'unknown dispatch error'}. Call your trusted contacts directly.',
+          'SOS session created, but push delivery is blocked: ${pushError ?? 'dispatcher unavailable'}. Call your trusted contacts directly and use 112 for immediate help.',
         'no_recipients' =>
           'Emergency session created, but no eligible push recipients were found. Link trusted HER-NET accounts or configure SMS.',
         _ =>
@@ -419,11 +476,14 @@ class _OverviewState extends State<_Overview> {
       await _repository.closeEmergency(incidentId);
       _consentPollTimer?.cancel();
       _consentPollTimer = null;
+      _assignmentPollTimer?.cancel();
+      _assignmentPollTimer = null;
       await _incidentSubscription?.cancel();
       _incidentSubscription = null;
       if (!mounted) return;
       setState(() {
         _activeIncidentId = null;
+        _stationAssignment = null;
         _approvedConsentRequests.clear();
         _seenConsentRequests.clear();
         _closing = false;
@@ -445,6 +505,7 @@ class _OverviewState extends State<_Overview> {
   void dispose() {
     _incidentSubscription?.cancel();
     _consentPollTimer?.cancel();
+    _assignmentPollTimer?.cancel();
     super.dispose();
   }
 
