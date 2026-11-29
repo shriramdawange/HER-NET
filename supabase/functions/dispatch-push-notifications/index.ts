@@ -94,6 +94,7 @@ function getTitle(eventType: string, payload: Record<string, unknown>): string {
     case "emergency_sos": return "HER-NET SOS alert";
     case "nearby_responder_offer": return "Emergency nearby";
     case "police_station_arrival": return "Police-station arrival";
+    case "police_station_assignment": return "Police station assigned";
     default: return "HER-NET safety update";
   }
 }
@@ -103,6 +104,10 @@ function getBody(eventType: string, payload: Record<string, unknown>): string {
     case "emergency_sos": return "A trusted contact has activated an emergency session. Open HER-NET for authorized updates.";
     case "nearby_responder_offer": return "An approved responder has received a nearby safety request.";
     case "police_station_arrival": return "A trusted contact has checked in at a police station.";
+    case "police_station_assignment": {
+      const station = typeof payload.station_name === "string" ? payload.station_name : "A verified police station";
+      return "Your active HER-NET incident has been assigned to " + station + ". Open HER-NET for the latest status.";
+    }
     default: return "Open HER-NET to review a safety update.";
   }
 }
