@@ -81,7 +81,7 @@ class _ResponderNavigationPageState extends State<ResponderNavigationPage> {
           : FlutterMap(
               options: MapOptions(initialCenter: destination, initialZoom: 14),
               children: [
-                TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'in.gensolutions.hernet'),
+                TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'in.gensolutions.her_net'),
                 if (_route.isNotEmpty) PolylineLayer(polylines: [Polyline(points: _route, strokeWidth: 5, color: const Color(0xFF2878D0))]),
                 MarkerLayer(markers: [
                   Marker(point: _origin!, width: 42, height: 42, child: const Icon(Icons.navigation, color: Colors.blue, size: 34)),
