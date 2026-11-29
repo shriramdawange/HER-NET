@@ -1,0 +1,22 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...cors,"Content-Type":"application/json"}});
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
+ if(req.method!=="POST") return json({error:"Method not allowed"},405);
+ const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ if(!url||!anon||!key) return json({error:"Server is not configured"},500);
+ const token=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");
+ const auth=createClient(url,anon),{data:user,error}=await auth.auth.getUser(token);
+ if(error||!user.user) return json({error:"Authentication required"},401);
+ const body=await req.json().catch(()=>({})),incidentId=String(body?.incident_id??"");
+ const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+ let query=admin.from("incident_location_access").select("id,emergency_id,responder_user_id,requested_at,expires_at,status").eq("woman_user_id",user.user.id).eq("status","pending").gt("expires_at",new Date().toISOString()).order("requested_at");
+ if(incidentId) query=query.eq("emergency_id",incidentId);
+ const {data:requests,error:queryError}=await query.limit(10);
+ if(queryError) return json({error:"Could not load permission requests"},500);
+ const ids=(requests??[]).map(x=>x.responder_user_id);
+ const {data:profiles}=ids.length?await admin.from("profiles").select("id,display_name").in("id",ids):{data:[]};
+ const names=new Map((profiles??[]).map(p=>[p.id,p.display_name]));
+ return json({requests:(requests??[]).map(r=>({...r,responder_name:names.get(r.responder_user_id)??"Verified responder"}))});
+});
