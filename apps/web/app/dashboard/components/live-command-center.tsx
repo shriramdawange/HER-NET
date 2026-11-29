@@ -19,6 +19,15 @@ type TimelineEvent = {
   details: Record<string, unknown>;
 };
 
+type LocationHistoryRow = {
+  id: string;
+  location_type: "sos_activation" | "live_update";
+  latitude: number;
+  longitude: number;
+  accuracy_m: number | null;
+  captured_at: string;
+};
+
 type DeliveryRow = {
   outbox_id: string;
   incident_id: string;
@@ -48,6 +57,7 @@ export function LiveCommandCenter({ role }: Props) {
   const [incidents,setIncidents] = useState<Incident[]>([]);
   const [stations,setStations] = useState<PoliceStation[]>([]);
   const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
+  const [locationHistory,setLocationHistory] = useState<LocationHistoryRow[]>([]);
   const [deliveryRows,setDeliveryRows] = useState<DeliveryRow[]>([]);
   const [deliveryError,setDeliveryError] = useState<string | null>(null);
   const [reportBusy,setReportBusy] = useState(false);
@@ -65,7 +75,7 @@ export function LiveCommandCenter({ role }: Props) {
   const refresh = useCallback(async () => {
     const { data: sessions, error: sessionError } = await supabase
       .from("emergency_sessions")
-      .select("id,user_id,status,trigger_type,latitude,longitude,accuracy_m,started_at,ended_at,reporter_name,reporter_email,reporter_phone")
+      .select("id,user_id,status,trigger_type,latitude,longitude,accuracy_m,started_at,ended_at,reporter_name,reporter_email,reporter_phone,initial_latitude,initial_longitude,initial_accuracy_m,initial_location_captured_at,initial_location_source")
       .order("started_at", { ascending: false })
       .limit(80);
 
@@ -226,18 +236,31 @@ export function LiveCommandCenter({ role }: Props) {
     let cancelled = false;
     async function run() {
       if (!selectedId) {
-        if (!cancelled) setTimeline([]);
+        if (!cancelled) {
+          setTimeline([]);
+          setLocationHistory([]);
+        }
         return;
       }
-      const { data, error } = await supabase
-        .from("incident_events")
-        .select("id,event_type,created_at,details")
-        .eq("emergency_id", selectedId)
-        .order("created_at", { ascending: false })
-        .limit(12);
+      const [eventResult, locationResult] = await Promise.all([
+        supabase
+          .from("incident_events")
+          .select("id,event_type,created_at,details")
+          .eq("emergency_id", selectedId)
+          .order("created_at", { ascending: true })
+          .limit(1000),
+        supabase
+          .from("incident_location_history")
+          .select("id,location_type,latitude,longitude,accuracy_m,captured_at")
+          .eq("emergency_id", selectedId)
+          .order("captured_at", { ascending: true })
+          .limit(500),
+      ]);
       if (cancelled) return;
-      if (error) { setTimeline([]); return; }
-      setTimeline((data ?? []) as TimelineEvent[]);
+      setTimeline(eventResult.error ? [] : (eventResult.data ?? []) as TimelineEvent[]);
+      setLocationHistory(
+        locationResult.error ? [] : (locationResult.data ?? []) as LocationHistoryRow[],
+      );
     }
     void run();
     return () => { cancelled = true; };
@@ -349,7 +372,16 @@ export function LiveCommandCenter({ role }: Props) {
   };
 
   const statusLabel = (status:string) => status.replaceAll("_"," ");
-  const locationText = (incident:Incident) => incident.latitude.toFixed(6) + ", " + incident.longitude.toFixed(6);
+  const activationCoordinates = (incident: Incident) => ({
+    latitude: incident.initial_latitude ?? incident.latitude,
+    longitude: incident.initial_longitude ?? incident.longitude,
+  });
+  const locationText = (incident:Incident) => {
+    const point = activationCoordinates(incident);
+    return point.latitude.toFixed(6) + ", " + point.longitude.toFixed(6);
+  };
+  const latestLocationText = (incident: Incident) =>
+    incident.latitude.toFixed(6) + ", " + incident.longitude.toFixed(6);
 
   const downloadInvestigation = async (incident: Incident) => {
     setReportBusy(true);
@@ -469,15 +501,33 @@ export function LiveCommandCenter({ role }: Props) {
                 <div className="detail-field"><span>Account ID</span><strong>{selected.user_id}</strong></div>
                 <div className="detail-field"><span>Started</span><strong>{new Date(selected.started_at).toLocaleString()}</strong></div>
                 <div className="detail-field"><span>Resolved</span><strong>{selected.ended_at ? new Date(selected.ended_at).toLocaleString() : "Still active"}</strong></div>
-                <div className="detail-field"><span>Exact incident coordinates</span><strong>{locationText(selected)}</strong></div>
-                <div className="detail-field"><span>GPS accuracy</span><strong>{selected.accuracy_m == null ? "Not supplied" : Math.round(selected.accuracy_m) + " m"}</strong></div>
+                <div className="detail-field">
+                  <span>SOS activation location</span>
+                  <strong>{locationText(selected)}</strong>
+                </div>
+                <div className="detail-field">
+                  <span>Activation GPS accuracy</span>
+                  <strong>{selected.initial_accuracy_m == null ? "Not supplied" : Math.round(selected.initial_accuracy_m) + " m"}</strong>
+                </div>
+                <div className="detail-field">
+                  <span>Activation location source</span>
+                  <strong>{selected.initial_location_source === "sos_activation" ? "Captured at SOS activation" : "Legacy record — original tap point was not stored separately"}</strong>
+                </div>
+                <div className="detail-field">
+                  <span>Latest known location</span>
+                  <strong>{latestLocationText(selected)}</strong>
+                </div>
+                <div className="detail-field">
+                  <span>Latest GPS accuracy</span>
+                  <strong>{selected.accuracy_m == null ? "Not supplied" : Math.round(selected.accuracy_m) + " m"}</strong>
+                </div>
                 <div className="detail-field"><span>Station assignment</span><strong>{selected.assignment?.station_name ?? "Unassigned"}</strong></div>
                 <div className="detail-field"><span>Responders accepted</span><strong>{selected.respondersAccepted} of {selected.offers} offers</strong></div>
               </div>
               <div className="investigation-actions">
                 <a
                   className="button button-secondary"
-                  href={`https://www.google.com/maps?q=${selected.latitude},${selected.longitude}`}
+                  href={`https://www.google.com/maps?q=${activationCoordinates(selected).latitude},${activationCoordinates(selected).longitude}`}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -515,6 +565,24 @@ export function LiveCommandCenter({ role }: Props) {
                 </div>
               )}
 
+              <div className="panel-subtitle" style={{margin:"16px 0 7px"}}>Location history · {locationHistory.length} recorded point(s)</div>
+              {locationHistory.length ? (
+                <div className="timeline-list">
+                  {locationHistory.map((point, index) => (
+                    <div key={point.id} className="timeline-row">
+                      <div className="timeline-heading">
+                        <strong>{point.location_type === "sos_activation" ? "SOS activation point" : `Live location update ${index}`}</strong>
+                        <time dateTime={point.captured_at}>{new Date(point.captured_at).toLocaleString()}</time>
+                      </div>
+                      <div className="incident-meta">
+                        <span>{point.latitude.toFixed(6)}, {point.longitude.toFixed(6)}</span>
+                        <span>·</span>
+                        <span>{point.accuracy_m == null ? "Accuracy not supplied" : `±${Math.round(point.accuracy_m)} m`}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="incident-meta">No separate GPS history is available for this incident.</div>}
               <div className="panel-subtitle" style={{margin:"16px 0 7px"}}>Full incident timeline</div>
               {timeline.length ? (
                 <div className="timeline-list">
