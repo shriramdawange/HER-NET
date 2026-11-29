@@ -88,11 +88,19 @@ class _AuthScreenState extends State<_AuthScreen> {
   }
 
   Future<void> _submit() async {
-    if (_email.text.trim().isEmpty ||
-        _password.text.isEmpty ||
-        (_signUp &&
-            (_name.text.trim().isEmpty ||
-                !_isValidE164(_phone.text.trim())))) {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your email and password.')),
+      );
+      return;
+    }
+    if (_signUp && _name.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your full name.')),
+      );
+      return;
+    }
+    if (_signUp && !_isValidE164(_phone.text.trim())) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Enter your mobile number with country code, e.g. +919876543210.'),
