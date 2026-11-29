@@ -317,7 +317,18 @@ Deno.serve(async (req) => {
         const fcmDetail = provider.error?.details?.find((detail: Record<string, unknown>) =>
           String(detail["@type"] ?? "").includes("FcmError"));
         const errorMessage = String(provider.error?.message ?? "FCM send failed").slice(0, 400);
-        if (fcmDetail?.errorCode === "UNREGISTERED" || fcmDetail?.errorCode === "INVALID_ARGUMENT") {
+        const normalizedProviderMessage = errorMessage.trim().toLowerCase();
+        // FCM HTTP v1 may report an unregistered token as UNREGISTERED/NOT_FOUND.
+        // Older sender responses can surface the exact legacy NotRegistered text.
+        // INVALID_ARGUMENT is only treated as a bad token when FCM identifies the
+        // error as FcmError and the message explicitly refers to the registration token.
+        const isUnregisteredToken = provider.error?.status === "NOT_FOUND" ||
+          fcmDetail?.errorCode === "UNREGISTERED" ||
+          normalizedProviderMessage === "notregistered";
+        const isInvalidRegistrationToken = fcmDetail?.errorCode === "INVALID_ARGUMENT" &&
+          (normalizedProviderMessage.includes("registration token") ||
+            normalizedProviderMessage.includes("registration-token"));
+        if (isUnregisteredToken || isInvalidRegistrationToken) {
           const { error: deactivateError } = await admin.from("device_push_tokens").update({
             is_active: false,
           }).eq("user_id", recipientUserId).eq("token", device.token);
