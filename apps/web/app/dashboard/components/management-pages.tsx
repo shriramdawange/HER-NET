@@ -37,6 +37,7 @@ type Person = {
   email_confirmed: boolean;
 };
 type Station = { id:string; name:string; city:string|null; region:string|null; latitude:number; longitude:number; arrival_radius_m:number; emergency_phone:string|null; is_active:boolean; is_verified:boolean; verification_source:string|null; verified_at:string|null };
+type StationCandidate = { id:string; name:string|null; city:string|null; district:string|null; region:string; latitude:number; longitude:number; osm_type:string; osm_id:number; source_url:string; review_status:string; imported_at:string };
 type Membership = { user_id:string; role:string; station_id:string|null; is_active:boolean };
 
 const formatDate = (value:string|null) => value ? new Date(value).toLocaleString() : "Never";
@@ -258,24 +259,62 @@ export function ResponderReviewPage() {
 }
 
 export function StationDirectoryPage() {
-  const supabase = useMemo(()=>createClient(),[]);
-  const [stations,setStations] = useState<Station[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [saving,setSaving] = useState(false);
-  const [error,setError] = useState<string|null>(null);
-  const [message,setMessage] = useState<string|null>(null);
-  const [form,setForm] = useState({name:"",city:"Chhatrapati Sambhajinagar",region:"Maharashtra",latitude:"",longitude:"",radius:"150",phone:"",source:""});
+  const supabase=useMemo(()=>createClient(),[]);
+  const [stations,setStations]=useState<Station[]>([]);
+  const [candidates,setCandidates]=useState<StationCandidate[]>([]);
+  const [workloadByStation,setWorkloadByStation]=useState<Record<string,number>>({});
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [syncing,setSyncing]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [message,setMessage]=useState<string|null>(null);
+  const [form,setForm]=useState({name:"",city:"Chhatrapati Sambhajinagar",region:"Maharashtra",latitude:"",longitude:"",radius:"150",phone:"",source:""});
 
-  const reload = useCallback(async()=>{
-    const {data,error:loadError}=await supabase.from("police_stations")
-      .select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active,is_verified,verification_source,verified_at")
-      .order("name");
-    if(loadError)setError(loadError.message);else setStations((data??[]) as Station[]);
+  const reload=useCallback(async()=>{
+    setLoading(true);
+    const [stationResult,candidateResult,assignmentResult]=await Promise.all([
+      supabase.from("police_stations")
+        .select("id,name,city,region,latitude,longitude,arrival_radius_m,emergency_phone,is_active,is_verified,verification_source,verified_at")
+        .order("name"),
+      supabase.from("police_station_candidates")
+        .select("id,name,city,district,region,latitude,longitude,osm_type,osm_id,source_url,review_status,imported_at")
+        .neq("review_status","rejected")
+        .order("district").order("name").limit(500),
+      supabase.from("incident_assignments")
+        .select("station_id,status")
+        .in("status",["assigned","acknowledged"]),
+    ]);
+    if(stationResult.error)setError(stationResult.error.message);
+    else setStations((stationResult.data??[]) as Station[]);
+    if(candidateResult.error)setError(candidateResult.error.message);
+    else setCandidates((candidateResult.data??[]) as StationCandidate[]);
+    if(assignmentResult.error)setError(assignmentResult.error.message);
+    else {
+      const counts:Record<string,number>={};
+      for(const row of assignmentResult.data??[]) {
+        if(row.station_id) counts[row.station_id]=(counts[row.station_id]??0)+1;
+      }
+      setWorkloadByStation(counts);
+    }
     setLoading(false);
   },[supabase]);
+
   useEffect(()=>{queueMicrotask(()=>{void reload();});},[reload]);
 
-  const createStation = async()=>{
+  const syncOpenStreetMap=async()=>{
+    setSyncing(true);setError(null);setMessage(null);
+    try {
+      const {data,error:syncError}=await supabase.functions.invoke("sync-police-station-osm",{body:{}});
+      if(syncError) throw syncError;
+      const count=Number(data?.candidates_upserted??0);
+      setMessage(`OSM sync completed: ${count} candidate records imported/updated. All remain unverified.`);
+      await reload();
+    } catch(e) {
+      setError(e instanceof Error?e.message:"Could not sync OpenStreetMap station data.");
+    } finally {setSyncing(false);}
+  };
+
+  const createStation=async()=>{
     const lat=Number(form.latitude),lng=Number(form.longitude),radius=Number(form.radius);
     if(!form.name.trim() || !form.source.trim() || !Number.isFinite(lat)||!Number.isFinite(lng)||lat < -90 || lat > 90 || lng < -180 || lng > 180 || !Number.isInteger(radius)||radius<50||radius>500){
       setError("Enter the official station name, an authoritative verification source, valid coordinates, and a radius between 50 and 500 metres.");return;
@@ -295,9 +334,14 @@ export function StationDirectoryPage() {
     else {setMessage("Station saved as pending. It cannot be used for assignment or arrival checks until verified.");setForm({...form,name:"",latitude:"",longitude:"",phone:"",source:""});await reload();}
     setSaving(false);
   };
-  const verifyStation = async(station:Station)=>{
+
+  const verifyStation=async(station:Station)=>{
     if(!station.verification_source?.trim()){
-      setError("A source reference is required before verifying this station.");
+      setError("An authoritative source reference is required before verifying this station.");
+      return;
+    }
+    if(/openstreetmap|overpass|\bOSM\b/i.test(station.verification_source)){
+      setError("OSM is discovery-only. Cross-check the station name and coordinates against an official police source before adding that official source reference.");
       return;
     }
     setSaving(true);setError(null);setMessage(null);
@@ -305,10 +349,11 @@ export function StationDirectoryPage() {
     const {error:updateError}=await supabase.from("police_stations").update({
       is_verified:true,is_active:true,verified_at:new Date().toISOString(),verified_by:user?.id ?? null,
     }).eq("id",station.id);
-    if(updateError)setError(updateError.message);else {setMessage("Station verified and activated. The verification action is recorded in the station record.");await reload();}
+    if(updateError)setError(updateError.message);else {setMessage("Station verified and activated from its recorded authoritative reference.");await reload();}
     setSaving(false);
   };
-  const toggleStation = async(station:Station)=>{
+
+  const toggleStation=async(station:Station)=>{
     if(!station.is_verified){
       setError("Verify the official source and coordinates before activation.");
       return;
@@ -317,31 +362,74 @@ export function StationDirectoryPage() {
     if(updateError)setError(updateError.message);else await reload();
   };
 
+  const activeVerified=stations.filter(station=>station.is_active&&station.is_verified).length;
+  const pendingCandidates=candidates.filter(candidate=>candidate.review_status==="pending").length;
+  const mappedDistricts=new Set(candidates.map(candidate=>candidate.district).filter(Boolean)).size;
+
   return (
     <>
-      <div className="page-heading"><div><span className="eyebrow">SUPER-ADMIN / DIRECTORY</span><h1>Police stations</h1><p>Maintain the verified station directory used by station assignment and opt-in arrival checks.</p></div><span className="status-badge assigned">VERIFY BEFORE USE</span></div>
+      <div className="page-heading">
+        <div><span className="eyebrow">SUPER-ADMIN / DIRECTORY & INTELLIGENCE</span><h1>Police stations</h1><p>Verified directory, nearby mapped candidates and live HER-NET incident workload. Operational police availability is not provided by this feed.</p></div>
+        <div className="toolbar">
+          <button className="button button-secondary" onClick={()=>void reload()}>Refresh</button>
+          <button className="button button-primary" disabled={syncing} onClick={()=>void syncOpenStreetMap()}>{syncing?"Syncing OSM…":"Sync Maharashtra from OSM"}</button>
+        </div>
+      </div>
+      <div className="role-note" style={{marginBottom:16}}>OpenStreetMap points are discovery candidates only. They are never automatically promoted into the verified station directory or used for assignment / arrival geofencing. Confirm each record with the official police source before creating a verified station.</div>
       {error&&<div className="form-error" style={{marginBottom:12}}>{error}</div>}
       {message&&<div className="form-success" style={{marginBottom:12}}>{message}</div>}
+      <div className="management-grid" style={{marginBottom:16}}>
+        <section className="panel panel-body">
+          <div className="panel-subtitle">Verified active stations</div>
+          <div className="table-primary" style={{fontSize:28}}>{activeVerified}</div>
+          <div className="table-secondary">Eligible for HER-NET assignment / opt-in arrival checks</div>
+        </section>
+        <section className="panel panel-body">
+          <div className="panel-subtitle">OSM candidates awaiting review</div>
+          <div className="table-primary" style={{fontSize:28}}>{pendingCandidates}</div>
+          <div className="table-secondary">Community-mapped; not official confirmations</div>
+        </section>
+        <section className="panel panel-body">
+          <div className="panel-subtitle">Districts represented in OSM data</div>
+          <div className="table-primary" style={{fontSize:28}}>{mappedDistricts}</div>
+          <div className="table-secondary">Only districts explicitly tagged in imported OSM entries</div>
+        </section>
+      </div>
       <div className="management-grid">
         <section className="panel">
-          <div className="panel-header"><div><div className="panel-title">Station directory</div><div className="panel-subtitle">{stations.length} station records</div></div><button className="button button-secondary" onClick={()=>void reload()}>Refresh</button></div>
+          <div className="panel-header"><div><div className="panel-title">Verified station directory</div><div className="panel-subtitle">{stations.length} records · live HER-NET assignment load</div></div></div>
           <div className="table-wrap">
-            <table className="data-table"><thead><tr><th>Station</th><th>Coordinates</th><th>Arrival radius</th><th>Verification / status</th><th>Action</th></tr></thead>
+            <table className="data-table"><thead><tr><th>Station</th><th>Coordinates</th><th>Active HER-NET cases</th><th>Directory status</th><th>Action</th></tr></thead>
               <tbody>{loading?<tr><td colSpan={5}>Loading station directory…</td></tr>:stations.map(station=><tr key={station.id}>
-                <td><div className="table-primary">{station.name}</div><div className="table-secondary">{[station.city,station.region].filter(Boolean).join(", ")}<br />{station.verification_source ?? "No source reference"}</div></td>
-                <td>{station.latitude.toFixed(5)}, {station.longitude.toFixed(5)}</td>
-                <td>{station.arrival_radius_m} m</td>
-                <td><span className={"status-badge "+(station.is_verified?(station.is_active?"resolved":"acknowledged"):"cancelled")}>{station.is_verified?(station.is_active?"Verified · active":"Verified · inactive"):"Pending verification"}</span>{station.verified_at&&<div className="table-secondary">Verified {formatDate(station.verified_at)}</div>}</td>
+                <td><div className="table-primary">{station.name}</div><div className="table-secondary">{[station.city,station.region].filter(Boolean).join(", ")}</div></td>
+                <td><a href={`https://www.openstreetmap.org/?mlat=${station.latitude}&mlon=${station.longitude}#map=16/${station.latitude}/${station.longitude}`} target="_blank" rel="noreferrer">{station.latitude.toFixed(5)}, {station.longitude.toFixed(5)}</a></td>
+                <td><strong>{workloadByStation[station.id]??0}</strong> <span className="table-secondary">assigned / acknowledged</span></td>
+                <td><span className={"status-badge "+(station.is_verified?(station.is_active?"resolved":"acknowledged"):"cancelled")}>{station.is_verified?(station.is_active?"Verified · active":"Verified · inactive"):"Pending verification"}</span><div className="table-secondary">{station.verification_source??"No source reference"}</div>{station.verified_at&&<div className="table-secondary">Verified {formatDate(station.verified_at)}</div>}</td>
                 <td>{station.is_verified
                   ? <button className="button button-secondary" onClick={()=>void toggleStation(station)}>{station.is_active?"Disable":"Activate"}</button>
                   : <button className="button button-primary" disabled={saving} onClick={()=>void verifyStation(station)}>{saving?"Saving…":"Verify & activate"}</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>
-          {!loading&&stations.length===0&&<div className="empty-state"><strong>No station records loaded</strong>Do not use station-arrival detection until official station locations are verified.</div>}
+          {!loading&&stations.length===0&&<div className="empty-state"><strong>No verified station records loaded</strong>Do not enable station-arrival detection until authoritative locations are verified.</div>}
         </section>
         <section className="panel">
-          <div className="panel-header"><div><div className="panel-title">Add a station</div><div className="panel-subtitle">Coordinates must come from an authorised source</div></div></div>
+          <div className="panel-header"><div><div className="panel-title">OpenStreetMap candidates</div><div className="panel-subtitle">{candidates.length} community-mapped entries · pending manual validation</div></div></div>
+          <div className="table-wrap">
+            <table className="data-table"><thead><tr><th>Mapped facility</th><th>District / city</th><th>Coordinates</th><th>Review state</th><th>Source</th></tr></thead>
+              <tbody>{loading?<tr><td colSpan={5}>Loading OSM candidates…</td></tr>:candidates.map(candidate=><tr key={candidate.id}>
+                <td><div className="table-primary">{candidate.name||"Unnamed police facility"}</div><div className="table-secondary">{candidate.osm_type} #{candidate.osm_id}</div></td>
+                <td>{[candidate.district,candidate.city].filter(Boolean).join(" · ")||"Not tagged"}</td>
+                <td>{candidate.latitude.toFixed(5)}, {candidate.longitude.toFixed(5)}</td>
+                <td><span className="status-badge cancelled">{candidate.review_status==="pending"?"Pending verification":candidate.review_status}</span></td>
+                <td><a href={candidate.source_url} target="_blank" rel="noreferrer">View OSM object</a><div className="table-secondary">Synced {formatDate(candidate.imported_at)}</div></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {!loading&&candidates.length===0&&<div className="empty-state"><strong>No OSM candidates imported yet</strong>Use “Sync Maharashtra from OSM” to fetch the current amenity=police layer.</div>}
+        </section>
+        <section className="panel">
+          <div className="panel-header"><div><div className="panel-title">Add an official station record</div><div className="panel-subtitle">Enter coordinates and source from Maharashtra Police / government records</div></div></div>
           <div className="management-form">
             <div className="form-field"><label className="field-label">Official station name</label><input className="field" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Police Station name" /></div>
             <div className="form-field"><label className="field-label">Official source / verification reference</label><input className="field" value={form.source} onChange={e=>setForm({...form,source:e.target.value})} placeholder="Official police directory URL or document reference" /></div>
@@ -354,7 +442,7 @@ export function StationDirectoryPage() {
               <div className="form-field"><label className="field-label">Official phone (optional)</label><input className="field" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} /></div>
             </div>
             <button className="button button-primary button-full" disabled={saving} onClick={()=>void createStation()}>{saving?"Saving…":"Add pending station record"}</button>
-            <div className="role-note">New records start pending and inactive. Only verified, active stations appear in responder assignment and station-arrival detection.</div>
+            <div className="role-note">New records start pending and inactive. Only verified, active stations appear in responder assignment and arrival checks. OSM-only references cannot be used as verification.</div>
           </div>
         </section>
       </div>
