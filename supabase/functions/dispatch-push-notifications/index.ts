@@ -145,9 +145,11 @@ Deno.serve(async (req) => {
   } catch {
     return json({ error: "FCM_SERVICE_ACCOUNT_JSON is not a valid Firebase service-account JSON file." }, 503);
   }
-  const projectId = Deno.env.get("FCM_PROJECT_ID") ?? serviceAccount.project_id;
-  if (projectId !== serviceAccount.project_id) {
-    return json({ error: "FCM_PROJECT_ID does not match the service-account project." }, 503);
+  // The service account can live in a separate sender project. FCM_PROJECT_ID
+  // identifies the target Firebase project that owns the device registration tokens.
+  const projectId = (Deno.env.get("FCM_PROJECT_ID") ?? serviceAccount.project_id).trim();
+  if (!projectId) {
+    return json({ error: "FCM target project is not configured." }, 503);
   }
 
   const requestBody = await req.json().catch(() => ({}));
