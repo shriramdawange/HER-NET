@@ -290,7 +290,10 @@ Deno.serve(async (req) => {
     responder_notifications_queued: selected.length, contact_notifications_queued: linkedContacts.length,
     phone_only_contacts_notified_by_push: 0,
     phone_only_contacts_queued_for_sms: smsOutboxIds.length,
-    phone_only_contacts_need_sms: smsDispatch.status === "processed" ? 0 : smsDispatch.queued ?? phoneOnlyContacts.length,
+    phone_only_contacts_need_sms: Math.max(
+      0,
+      smsOutboxIds.length - Number(smsDispatch.accepted_by_twilio ?? 0),
+    ),
     sms_dispatch: smsDispatch.status,
     sms_accepted_by_twilio: smsDispatch.accepted_by_twilio ?? 0,
     sms_dispatch_failed: smsDispatch.failed ?? 0,
