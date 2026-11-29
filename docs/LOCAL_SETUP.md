@@ -112,8 +112,8 @@ flutter test                    # expect: All tests passed
 
 **Android project + Firebase (local dev; mirrors CI `flutter.yml`, still not a local build):**
 ```powershell
-flutter create --platforms=android --org in.gensolutions --project-name her_net .
-# CI then injects google-services + permissions + `com.google.gms.google-services`; locally ensure
+flutter create --platforms=android --org com.gensolutions --project-name her_net .
+# This generates the valid source namespace com.gensolutions.her_net. Keep Gradle applicationId = in.gensolutions.her_net for Firebase. CI then injects google-services + permissions + `com.google.gms.google-services`; locally ensure
 # apps\mobile\google-services.json exists and Android has ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION / POST_NOTIFICATIONS.
 flutter run --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co `
             --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_KEY
