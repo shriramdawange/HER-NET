@@ -21,7 +21,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android project files
-        run: flutter create --platforms=android --org in.gensolutions --project-name her_net .
+        run: flutter create --platforms=android --org com.gensolutions --project-name her_net .
       - name: Configure Firebase and Android permissions
         run: |
           python3 - <<'PY'
