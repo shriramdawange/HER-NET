@@ -64,8 +64,28 @@ Deno.serve(async (req) => {
   }
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const userId = authData.user.id;
+  const { data: reporterProfile, error: reporterProfileError } = await admin.from("profiles")
+    .select("display_name, phone_e164")
+    .eq("id", userId)
+    .maybeSingle();
+  if (reporterProfileError) console.error("Could not load reporter profile for incident snapshot", reporterProfileError.message);
+  const metadata = (authData.user.user_metadata ?? {}) as Record<string, unknown>;
+  const profileName = reporterProfile?.display_name;
+  const metadataName = typeof metadata.display_name === "string" ? metadata.display_name : null;
+  const reporterName = profileName && profileName !== "HER-NET user"
+    ? profileName
+    : metadataName ?? profileName ?? "HER-NET user";
+  const metadataPhone = typeof metadata.phone_e164 === "string" ? metadata.phone_e164 : null;
+  const reporterPhone = reporterProfile?.phone_e164 ?? authData.user.phone ?? metadataPhone ?? null;
   const { data: incident, error: insertError } = await admin.from("emergency_sessions").insert({
-    user_id: userId, latitude, longitude, accuracy_m: Number.isFinite(accuracy) ? accuracy : null, trigger_type: trigger.slice(0, 40),
+    user_id: userId,
+    reporter_name: reporterName,
+    reporter_email: authData.user.email ?? null,
+    reporter_phone: reporterPhone,
+    latitude,
+    longitude,
+    accuracy_m: Number.isFinite(accuracy) ? accuracy : null,
+    trigger_type: trigger.slice(0, 40),
   }).select("id, started_at, status").single();
   if (insertError || !incident) return json({ error: "Could not create emergency session" }, 500);
   await admin.from("incident_events").insert({ emergency_id: incident.id, actor_user_id: userId, event_type: "emergency_activated", details: { trigger } });
