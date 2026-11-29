@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Incident, PoliceStation, AdminRole } from "./types";
 
@@ -58,6 +58,8 @@ export function LiveCommandCenter({ role, stationId }: Props) {
   const [connected,setConnected] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState<string | null>(null);
+  const [desktopPermission,setDesktopPermission] = useState<NotificationPermission>("default");
+  const knownActiveIncidentIds = useRef<Set<string> | null>(null);
 
   const refresh = useCallback(async () => {
     const { data: sessions, error: sessionError } = await supabase
@@ -127,6 +129,31 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       };
     });
 
+    const activeIds = new Set(mapped
+      .filter((incident) => ["active","responder_assigned"].includes(incident.status))
+      .map((incident) => incident.id));
+    const previouslyKnown = knownActiveIncidentIds.current;
+    if (previouslyKnown && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      const newlyActive = mapped.filter((incident) => activeIds.has(incident.id) && !previouslyKnown.has(incident.id));
+      if (newlyActive.length > 0) {
+        const firstIncidentId = newlyActive[0].id;
+        const alert = new Notification("HER-NET — Active emergency", {
+          body: newlyActive.length === 1
+            ? "A new safety request needs operator review. Open the operations console."
+            : `${newlyActive.length} new safety requests need operator review. Open the operations console.`,
+          tag: "hernet-emergency-" + newlyActive.map((incident) => incident.id).join("-"),
+          requireInteraction: true,
+        });
+        alert.onclick = () => {
+          window.focus();
+          setFilter("new");
+          setSelectedId(firstIncidentId);
+          alert.close();
+        };
+      }
+    }
+    knownActiveIncidentIds.current = activeIds;
+
     setIncidents(mapped);
     setStations((stationResult.data ?? []) as PoliceStation[]);
     setSelectedId((current) => current && mapped.some((item) => item.id === current)
@@ -141,6 +168,24 @@ export function LiveCommandCenter({ role, stationId }: Props) {
       setDeliveryRows((deliveryResult.data ?? []) as DeliveryRow[]);
     }
   },[supabase]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setDesktopPermission(Notification.permission);
+    }
+  }, []);
+
+  const enableDesktopAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotice("This browser does not support desktop notifications.");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setDesktopPermission(permission);
+    setNotice(permission === "granted"
+      ? "Desktop emergency alerts are enabled for this browser."
+      : "Desktop alerts were not enabled. Allow notifications for this site in browser settings.");
+  };
 
   const loadTimeline = useCallback(async (incidentId: string) => {
     const { data, error: timelineError } = await supabase
@@ -297,7 +342,18 @@ export function LiveCommandCenter({ role, stationId }: Props) {
           <h1>Command centre</h1>
           <p>Monitor safety sessions and coordinate station response from one live workspace.</p>
         </div>
-        <span className={"live-pill" + (connected ? "" : " offline")}><span />{connected ? "REALTIME CONNECTED" : "RECONNECTING"}</span>
+        <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => void enableDesktopAlerts()}
+            disabled={desktopPermission === "granted"}
+            title={desktopPermission === "denied" ? "Allow notifications for this site in browser settings" : undefined}
+          >
+            {desktopPermission === "granted" ? "Desktop alerts enabled" : desktopPermission === "denied" ? "Desktop alerts blocked" : "Enable desktop alerts"}
+          </button>
+          <span className={"live-pill" + (connected ? "" : " offline")}><span />{connected ? "REALTIME CONNECTED" : "RECONNECTING"}</span>
+        </div>
       </div>
 
       {error && <div className="form-error" style={{marginBottom:16}}>Data access error: {error}</div>}
