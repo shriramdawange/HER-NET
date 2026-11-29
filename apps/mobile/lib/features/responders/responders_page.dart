@@ -30,7 +30,9 @@ class _RespondersPageState extends State<RespondersPage> {
             schema: 'public',
             table: 'responder_offers',
             callback: (_) {
-              if (mounted) setState(_reload);
+              if (mounted) setState(() {
+                _reload();
+              });
             },
           )
           .onPostgresChanges(
@@ -38,14 +40,18 @@ class _RespondersPageState extends State<RespondersPage> {
             schema: 'public',
             table: 'responder_offers',
             callback: (_) {
-              if (mounted) setState(_reload);
+              if (mounted) setState(() {
+                _reload();
+              });
             },
           )
           .subscribe();
     }
   }
 
-  void _reload() => _offers = _repository.getResponderOffers();
+  void _reload() {
+    _offers = _repository.getResponderOffers();
+  }
 
   @override
   void dispose() {
@@ -88,14 +94,18 @@ class _RespondersPageState extends State<RespondersPage> {
           ),
         );
       }
-      if (mounted) setState(_reload);
+      if (mounted) setState(() {
+                _reload();
+              });
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
-      if (mounted) setState(_reload);
+      if (mounted) setState(() {
+                _reload();
+              });
     }
   }
 
