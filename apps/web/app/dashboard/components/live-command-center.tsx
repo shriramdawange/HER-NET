@@ -35,7 +35,7 @@ export function LiveCommandCenter({ role }: Props) {
   const [stations,setStations] = useState<PoliceStation[]>([]);
   const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
   const [selectedId,setSelectedId] = useState<string | null>(null);
-  const [filter,setFilter] = useState("active");
+  const [filter,setFilter] = useState("all");
   const [stationChoice,setStationChoice] = useState("");
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState<string | null>(null);
@@ -182,12 +182,31 @@ export function LiveCommandCenter({ role }: Props) {
 
   const selected = incidents.find((incident) => incident.id === selectedId) ?? null;
   const activeIncidents = incidents.filter((incident) => ["active","responder_assigned"].includes(incident.status));
-  const filtered = incidents.filter((incident) => {
-    if (filter === "active") return ["active","responder_assigned"].includes(incident.status);
-    if (filter === "unassigned") return !incident.assignment && ["active","responder_assigned"].includes(incident.status);
-    if (filter === "resolved") return ["resolved","cancelled"].includes(incident.status);
-    return true;
-  });
+  // Separate lifecycle buckets. `new` = active with no assignment; `acknowledged`/`assigned`
+  // track `incident_assignments.status`; `resolved` = emergency resolved/cancelled OR assignment resolved/cancelled.
+  const isActive = (i: Incident) => i.status === "active" || i.status === "responder_assigned";
+  const isNew = (i: Incident) => isActive(i) && !i.assignment;
+  const isAcknowledged = (i: Incident) => i.assignment?.status === "acknowledged";
+  const isAssigned = (i: Incident) => i.assignment?.status === "assigned";
+  const isResolved = (i: Incident) =>
+    i.status === "resolved" || i.status === "cancelled" ||
+    i.assignment?.status === "resolved" || i.assignment?.status === "cancelled";
+  const counts = {
+    new: incidents.filter(isNew).length,
+    acknowledged: incidents.filter(isAcknowledged).length,
+    assigned: incidents.filter(isAssigned).length,
+    resolved: incidents.filter(isResolved).length,
+  };
+  const filtered = incidents
+    .filter((incident) => {
+      if (filter === "new") return isNew(incident);
+      if (filter === "acknowledged") return isAcknowledged(incident);
+      if (filter === "assigned") return isAssigned(incident);
+      if (filter === "resolved") return isResolved(incident);
+      return true;
+    })
+    // Active emergencies impossible to miss: surface them first.
+    .sort((a, b) => Number(isActive(b)) - Number(isActive(a)));
   const resolvedToday = incidents.filter((incident) =>
     incident.status === "resolved" && new Date(incident.ended_at ?? incident.started_at).toDateString() === new Date().toDateString()
   ).length;
@@ -258,9 +277,9 @@ export function LiveCommandCenter({ role }: Props) {
       {error && <div className="form-error" style={{marginBottom:16}}>Data access error: {error}</div>}
       {notice && <div className="role-note" style={{marginBottom:16}}>{notice}</div>}
 
-      <section className="stats-grid">
+      <section className="stats-grid" aria-live="polite" aria-label="Active emergency counts">
         <div className="stat-card alert"><div className="stat-top">Active safety sessions <span className="stat-icon">!</span></div><div className="stat-value">{activeIncidents.length}</div><div className="stat-note">Open incidents visible to your access scope</div></div>
-        <div className="stat-card warning"><div className="stat-top">Awaiting station action <span className="stat-icon">⌖</span></div><div className="stat-value">{incidents.filter((i) => !i.assignment && ["active","responder_assigned"].includes(i.status)).length}</div><div className="stat-note">Unassigned sessions for super-admin review</div></div>
+        <div className="stat-card warning"><div className="stat-top">Awaiting station action <span className="stat-icon">⌖</span></div><div className="stat-value">{counts.new}</div><div className="stat-note">New — unassigned active sessions</div></div>
         <div className="stat-card"><div className="stat-top">Responder acceptances <span className="stat-icon">◇</span></div><div className="stat-value">{responderCount}</div><div className="stat-note">Accepted offers in the latest 80 sessions</div></div>
         <div className="stat-card success"><div className="stat-top">Resolved today <span className="stat-icon">✓</span></div><div className="stat-value">{resolvedToday}</div><div className="stat-note">Sessions marked resolved today</div></div>
       </section>
@@ -271,7 +290,7 @@ export function LiveCommandCenter({ role }: Props) {
             <div><div className="panel-title">Incident queue</div><div className="panel-subtitle">{filtered.length} records · changes stream live</div></div>
             <div className="toolbar">
               <select className="select-field" style={{width:130}} value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="active">Active</option><option value="unassigned">Unassigned</option><option value="resolved">Resolved</option><option value="all">All sessions</option>
+                <option value="all">All sessions</option><option value="new">New</option><option value="acknowledged">Acknowledged</option><option value="assigned">Assigned</option><option value="resolved">Resolved</option>
               </select>
             </div>
           </div>
@@ -369,6 +388,8 @@ export function LiveCommandCenter({ role }: Props) {
     </>
   );
 }
+
+
 
 
 
