@@ -16,7 +16,9 @@ class _ContactsPageState extends State<ContactsPage> {
     _reload();
   }
 
-  void _reload() => _contacts = _repository.getContacts();
+  void _reload() {
+    _contacts = _repository.getContacts();
+  }
 
   Future<void> _addContact() async {
     final name = TextEditingController();
@@ -123,7 +125,9 @@ class _ContactsPageState extends State<ContactsPage> {
         linkedUserId: herNetId.text,
       );
       if (!mounted) return;
-      setState(_reload);
+      setState(() {
+        _reload();
+      });
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Trusted contact saved.')));
@@ -198,7 +202,11 @@ class _ContactsPageState extends State<ContactsPage> {
                   onPressed: () async {
                     try {
                       await _repository.deleteContact(contact['id'].toString());
-                      if (mounted) setState(_reload);
+                      if (mounted) {
+                        setState(() {
+                          _reload();
+                        });
+                      }
                     } catch (error) {
                       // `context` is the builder's context, not `State.context`;
                       // `mounted` alone does not guard it across the async gap.
