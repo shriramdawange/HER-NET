@@ -12,7 +12,7 @@ The Android application ID must stay exactly `in.gensolutions.her_net` to match 
 
 On Android, HER-NET requests notification permission after sign-in, registers the FCM device token in the signed-in user's device_push_tokens row, and handles foreground/background messages. Push only reaches a HER-NET account with an active app installation and an enabled device token. A phone-only contact that has not linked a HER-NET account cannot receive FCM; SMS is a separate provider integration.
 
-The Firebase service-account JSON must never be committed. Store it in Supabase Edge Function secrets as FCM_SERVICE_ACCOUNT_JSON, with FCM_PROJECT_ID and HER_NET_DISPATCH_SECRET. The dispatcher accepts server-to-server requests only.
+The Firebase service-account JSON must never be committed. Store it in Supabase Edge Function secrets as FCM_SERVICE_ACCOUNT_JSON; FCM_PROJECT_ID is optional when the JSON already contains project_id. The FCM dispatcher uses the server-only SUPABASE_SERVICE_ROLE_KEY for internal server-to-server authentication. HER_NET_DISPATCH_SECRET is for the separate Twilio SMS dispatcher, not FCM.
 
 ## Android permissions
 
