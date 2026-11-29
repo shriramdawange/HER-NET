@@ -62,6 +62,15 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
+  bool _isValidE164(String value) {
+    if (!value.startsWith('+')) return false;
+    final digits = value.substring(1);
+    if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) {
+      return false;
+    }
+    return digits.codeUnits.every((code) => code >= 48 && code <= 57);
+  }
+
   Future<void> _saveProfile() async {
     final name = _nameController.text.trim();
     final phone = _phoneController.text.trim();
@@ -72,7 +81,13 @@ class _ProfilePageState extends State<ProfilePage>
       return;
     }
     if (phone.isNotEmpty &&
-        !RegExp(r'^\\+[1-9][0-9]{7,14}
+        !_isValidE164(phone)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Use an international mobile number, e.g. +919876543210.')),
+      );
+      return;
+    }
+    setState(() => _profileBusy = true);
     try {
       // Availability is account state, not temporary widget state. Restore it
       // from Supabase so login, app restart, and reinstall do not show a false
