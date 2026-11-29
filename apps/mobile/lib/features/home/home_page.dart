@@ -398,9 +398,15 @@ class _OverviewState extends State<_Overview> {
         _ =>
           'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
       };
+      final smsAccepted =
+          (result['sms_accepted_by_twilio'] as num?)?.toInt() ?? 0;
+      if (smsAccepted > 0) {
+        dispatchMessage +=
+            ' Twilio accepted $smsAccepted phone-only SMS alert(s); handset receipt is not confirmed.';
+      }
       if (phoneOnlyCount > 0) {
         dispatchMessage +=
-            ' $phoneOnlyCount phone-only contact(s) cannot receive app push alerts; link their HER-NET account or configure SMS.';
+            ' $phoneOnlyCount phone-only contact(s) still need an SMS provider or a linked HER-NET account.';
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
