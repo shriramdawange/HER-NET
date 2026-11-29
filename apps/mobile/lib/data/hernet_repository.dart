@@ -104,6 +104,17 @@ class HerNetRepository {
     return Map<String, dynamic>.from(response.data as Map);
   }
 
+  Future<Map<String, dynamic>> getMyActiveEmergencyStatus() async {
+    final response = await _client.functions.invoke(
+      'get-my-emergency-status',
+      body: const {},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw Exception('Could not refresh the emergency assignment status.');
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
   Future<Map<String, dynamic>?> getMyActiveSession() async {
     return _client
         .from('emergency_sessions')
