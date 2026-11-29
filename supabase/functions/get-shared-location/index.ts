@@ -1,0 +1,24 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...cors,"Content-Type":"application/json"}});
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
+ if(req.method!=="POST") return json({error:"Method not allowed"},405);
+ const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ if(!url||!anon||!key) return json({error:"Server is not configured"},500);
+ const token=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");
+ const auth=createClient(url,anon),{data:user,error}=await auth.auth.getUser(token);
+ if(error||!user.user) return json({error:"Authentication required"},401);
+ const body=await req.json().catch(()=>null),incidentId=String(body?.incident_id??"");
+ if(!/^[0-9a-f-]{36}$/i.test(incidentId)) return json({error:"Valid incident_id required"},400);
+ const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}}),uid=user.user.id;
+ const {data:verification}=await admin.from("responder_verifications").select("status").eq("user_id",uid).maybeSingle();
+ if(verification?.status!=="approved") return json({error:"Approved responder required"},403);
+ const {data:offer}=await admin.from("responder_offers").select("id").eq("emergency_id",incidentId).eq("responder_id",uid).eq("status","accepted").maybeSingle();
+ if(!offer) return json({error:"Accepted responder assignment required"},403);
+ const {data:access}=await admin.from("incident_location_access").select("status,expires_at").eq("emergency_id",incidentId).eq("responder_user_id",uid).maybeSingle();
+ if(!access||access.status!=="approved"||new Date(access.expires_at).getTime()<Date.now()) return json({error:"The woman has not approved location sharing or permission has expired"},403);
+ const {data:session}=await admin.from("emergency_sessions").select("latitude,longitude,accuracy_m,status").eq("id",incidentId).eq("status","responder_assigned").maybeSingle();
+ if(!session) return json({error:"Emergency is no longer active"},409);
+ return json({shared:true,location:{latitude:session.latitude,longitude:session.longitude,accuracy_m:session.accuracy_m}});
+});
