@@ -414,7 +414,7 @@ class _OverviewState extends State<_Overview> {
       const _InfoCard(
         icon: Icons.lock_outline,
         title: 'Your location stays private',
-        description: 'Nearby users receive an approximate alert. Exact location is returned only after authorized acceptance.',
+        description: 'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
       ),
       const SizedBox(height: 10),
       const _InfoCard(
