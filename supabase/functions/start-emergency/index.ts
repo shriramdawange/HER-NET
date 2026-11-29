@@ -19,7 +19,7 @@ async function dispatchPushQueue(url: string, anonKey: string, serviceKey: strin
   try {
     const response = await fetch(url + "/functions/v1/dispatch-push-notifications", {
       method: "POST",
-      headers: { apikey: anonKey, Authorization: "Bearer " + anonKey, "x-hernet-internal-key": serviceKey, "Content-Type": "application/json" },
+      headers: { apikey: anonKey, "x-hernet-internal-key": serviceKey, "Content-Type": "application/json" },
       body: JSON.stringify({ outbox_ids: outboxIds }),
     });
     const result = await response.json().catch(() => ({}));
