@@ -50,6 +50,7 @@ export function LiveCommandCenter({ role }: Props) {
   const [timeline,setTimeline] = useState<TimelineEvent[]>([]);
   const [deliveryRows,setDeliveryRows] = useState<DeliveryRow[]>([]);
   const [deliveryError,setDeliveryError] = useState<string | null>(null);
+  const [reportBusy,setReportBusy] = useState(false);
   const [desktopPermission,setDesktopPermission] = useState<NotificationPermission>("default");
   const knownActiveIncidentIds = useRef<Set<string> | null>(null);
   const [selectedId,setSelectedId] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function LiveCommandCenter({ role }: Props) {
   const refresh = useCallback(async () => {
     const { data: sessions, error: sessionError } = await supabase
       .from("emergency_sessions")
-      .select("id,user_id,status,trigger_type,latitude,longitude,accuracy_m,started_at,ended_at")
+      .select("id,user_id,status,trigger_type,latitude,longitude,accuracy_m,started_at,ended_at,reporter_name,reporter_email,reporter_phone")
       .order("started_at", { ascending: false })
       .limit(80);
 
@@ -120,7 +121,7 @@ export function LiveCommandCenter({ role }: Props) {
       const offers = offersByIncident.get(row.id) ?? {total:0,accepted:0};
       return {
         ...row,
-        profileName: profileByUser.get(row.user_id) ?? "HER-NET user",
+        profileName: row.reporter_name || profileByUser.get(row.user_id) || "HER-NET user",
         assignment: assignment ? {
           id: assignment.id,
           station_id: assignment.station_id,
@@ -348,7 +349,44 @@ export function LiveCommandCenter({ role }: Props) {
   };
 
   const statusLabel = (status:string) => status.replaceAll("_"," ");
-  const locationText = (incident:Incident) => incident.latitude.toFixed(4) + ", " + incident.longitude.toFixed(4);
+  const locationText = (incident:Incident) => incident.latitude.toFixed(6) + ", " + incident.longitude.toFixed(6);
+
+  const downloadInvestigation = async (incident: Incident) => {
+    setReportBusy(true);
+    setNotice(null);
+    try {
+      const { data, error: snapshotError } = await supabase
+        .from("incident_investigation_snapshots")
+        .select("version,report_json,sha256,is_final,generated_at")
+        .eq("emergency_id", incident.id)
+        .single();
+      if (snapshotError) throw snapshotError;
+
+      const download = {
+        generated_at: data.generated_at,
+        snapshot_version: data.version,
+        sha256: data.sha256,
+        final_snapshot: data.is_final,
+        report: data.report_json,
+      };
+      const blob = new Blob([JSON.stringify(download, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = `HER-NET-incident-${shortId(incident.id)}-v${data.version}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+      setNotice(`Investigation JSON downloaded · snapshot v${data.version} · SHA-256 ${data.sha256}`);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not download the investigation file.");
+    } finally {
+      setReportBusy(false);
+    }
+  };
 
   return (
     <>
@@ -426,11 +464,33 @@ export function LiveCommandCenter({ role }: Props) {
               </div>
               <div className="detail-grid">
                 <div className="detail-field"><span>Reported by</span><strong>{selected.profileName}</strong></div>
+                <div className="detail-field"><span>Reporter email</span><strong>{selected.reporter_email ?? "Not provided"}</strong></div>
+                <div className="detail-field"><span>Reporter mobile</span><strong>{selected.reporter_phone ?? "Not provided"}</strong></div>
+                <div className="detail-field"><span>Account ID</span><strong>{selected.user_id}</strong></div>
                 <div className="detail-field"><span>Started</span><strong>{new Date(selected.started_at).toLocaleString()}</strong></div>
-                <div className="detail-field"><span>Location (authorised view)</span><strong>{locationText(selected)}</strong></div>
+                <div className="detail-field"><span>Resolved</span><strong>{selected.ended_at ? new Date(selected.ended_at).toLocaleString() : "Still active"}</strong></div>
+                <div className="detail-field"><span>Exact incident coordinates</span><strong>{locationText(selected)}</strong></div>
                 <div className="detail-field"><span>GPS accuracy</span><strong>{selected.accuracy_m == null ? "Not supplied" : Math.round(selected.accuracy_m) + " m"}</strong></div>
                 <div className="detail-field"><span>Station assignment</span><strong>{selected.assignment?.station_name ?? "Unassigned"}</strong></div>
                 <div className="detail-field"><span>Responders accepted</span><strong>{selected.respondersAccepted} of {selected.offers} offers</strong></div>
+              </div>
+              <div className="investigation-actions">
+                <a
+                  className="button button-secondary"
+                  href={`https://www.google.com/maps?q=${selected.latitude},${selected.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open incident location
+                </a>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={reportBusy}
+                  onClick={() => void downloadInvestigation(selected)}
+                >
+                  {reportBusy ? "Preparing report…" : "Download investigation JSON"}
+                </button>
               </div>
 
               {role === "super_admin" && ["active","responder_assigned"].includes(selected.status) && (
@@ -455,12 +515,22 @@ export function LiveCommandCenter({ role }: Props) {
                 </div>
               )}
 
-              <div className="panel-subtitle" style={{marginBottom:7}}>Recent incident events</div>
-              {timeline.length ? timeline.slice(0,4).map((event) => (
-                <div key={event.id} className="incident-meta" style={{padding:"5px 0",borderTop:"1px solid #efedf2"}}>
-                  <strong style={{color:"var(--ink)"}}>{event.event_type.replaceAll("_"," ")}</strong><span>·</span><span>{timeAgo(event.created_at)}</span>
+              <div className="panel-subtitle" style={{margin:"16px 0 7px"}}>Full incident timeline</div>
+              {timeline.length ? (
+                <div className="timeline-list">
+                  {timeline.map((event) => (
+                    <div key={event.id} className="timeline-row">
+                      <div className="timeline-heading">
+                        <strong>{event.event_type.replaceAll("_"," ")}</strong>
+                        <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+                      </div>
+                      {Object.keys(event.details ?? {}).length > 0 && (
+                        <pre className="timeline-details">{JSON.stringify(event.details, null, 2)}</pre>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              )) : <div className="incident-meta">No additional timeline events.</div>}
+              ) : <div className="incident-meta">No additional timeline events.</div>}
             </div>
           )}
         </div>
