@@ -24,14 +24,53 @@ set search_path = public, pg_temp
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_incident_id uuid;
+  v_allowed boolean := false;
 begin
   if v_uid is null then
     raise exception 'Authentication required';
   end if;
+
+  select case
+    when coalesce(o.payload ->> 'incident_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    then (o.payload ->> 'incident_id')::uuid
+    else null
+  end into v_incident_id
+  from public.notification_outbox o
+  where o.id = p_notification_id;
+
+  select exists (
+    select 1
+    from public.notification_outbox o
+    left join public.emergency_contacts c
+      on c.id = o.contact_id and c.user_id = o.user_id
+    where o.id = p_notification_id
+      and (
+        (o.contact_id is null and o.user_id = v_uid)
+        or c.contact_user_id = v_uid
+        or (
+          v_incident_id is not null
+          and exists (
+            select 1 from public.admin_memberships m
+            where m.user_id = v_uid and m.is_active = true
+          )
+          and private.can_access_incident(v_incident_id)
+        )
+      )
+  ) into v_allowed;
+
+  if not v_allowed then
+    raise exception 'You are not an intended recipient or authorised operator for this notification';
+  end if;
+
   update public.notification_outbox
-  set acknowledged_at = now(), acknowledged_by = v_uid
+  set acknowledged_at = coalesce(acknowledged_at, now()),
+      acknowledged_by = coalesce(acknowledged_by, v_uid)
   where id = p_notification_id
-    and status in ('sent', 'failed', 'queued');  -- acknowledge receipt regardless of delivery state
+    and status = 'sent';
+  if not found then
+    raise exception 'Only sent notifications can be acknowledged as received';
+  end if;
 end;
 $$;
 revoke all on function public.acknowledge_notification(uuid) from public, anon;
@@ -46,22 +85,34 @@ create or replace view public.notification_outbox_failures as
 
 create or replace function public.notification_delivery_health()
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  v_result jsonb;
+begin
+  if not exists (
+    select 1 from public.admin_memberships m
+    where m.user_id = auth.uid() and m.role = 'super_admin' and m.is_active = true
+  ) then
+    raise exception 'Active HER-NET super-admin access required';
+  end if;
+
   select jsonb_build_object(
-    'queued',   count(*) filter (where status = 'queued'),
+    'queued', count(*) filter (where status = 'queued'),
     'queued_fcm_push', count(*) filter (where status = 'queued' and channel = 'fcm_push'),
-    'sent',     count(*) filter (where status = 'sent'),
-    'failed',   count(*) filter (where status = 'failed'),
+    'sent', count(*) filter (where status = 'sent'),
+    'failed', count(*) filter (where status = 'failed'),
     'acknowledged', count(*) filter (where acknowledged_at is not null),
     'unacknowledged', count(*) filter (where acknowledged_at is null),
     'stuck_queued_older_than_15m', count(*) filter (where status = 'queued' and created_at < now() - interval '15 minutes'),
     'max_attempt_count', coalesce(max(attempt_count), 0)
-  )
+  ) into v_result
   from public.notification_outbox;
+  return v_result;
+end;
 $$;
 revoke all on function public.notification_delivery_health() from public, anon;
 grant execute on function public.notification_delivery_health() to authenticated;
