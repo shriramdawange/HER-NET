@@ -16,6 +16,8 @@ type TimelineEvent = {
   id: string;
   event_type: string;
   created_at: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
   details: Record<string, unknown>;
 };
 
@@ -242,24 +244,30 @@ export function LiveCommandCenter({ role }: Props) {
         }
         return;
       }
-      const [eventResult, locationResult] = await Promise.all([
-        supabase
-          .from("incident_events")
-          .select("id,event_type,created_at,details")
-          .eq("emergency_id", selectedId)
-          .order("created_at", { ascending: true })
-          .limit(1000),
-        supabase
-          .from("incident_location_history")
-          .select("id,location_type,latitude,longitude,accuracy_m,captured_at")
-          .eq("emergency_id", selectedId)
-          .order("captured_at", { ascending: true })
-          .limit(500),
-      ]);
+      const { data, error } = await supabase
+        .from("incident_investigation_snapshots")
+        .select("report_json")
+        .eq("emergency_id", selectedId)
+        .single();
       if (cancelled) return;
-      setTimeline(eventResult.error ? [] : (eventResult.data ?? []) as TimelineEvent[]);
+      if (error || !data?.report_json) {
+        setTimeline([]);
+        setLocationHistory([]);
+        return;
+      }
+      const report = data.report_json as {
+        timeline?: unknown;
+        location_history?: unknown;
+      };
+      setTimeline(
+        Array.isArray(report.timeline)
+          ? (report.timeline as TimelineEvent[])
+          : [],
+      );
       setLocationHistory(
-        locationResult.error ? [] : (locationResult.data ?? []) as LocationHistoryRow[],
+        Array.isArray(report.location_history)
+          ? (report.location_history as LocationHistoryRow[])
+          : [],
       );
     }
     void run();
@@ -596,6 +604,9 @@ export function LiveCommandCenter({ role }: Props) {
                       <div className="timeline-heading">
                         <strong>{event.event_type.replaceAll("_"," ")}</strong>
                         <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+                      </div>
+                      <div className="incident-meta">
+                        <span>Actor: {event.actor_name ?? (event.actor_user_id ? "Account " + shortId(event.actor_user_id) : "HER-NET system")}</span>
                       </div>
                       {Object.keys(event.details ?? {}).length > 0 && (
                         <pre className="timeline-details">{JSON.stringify(event.details, null, 2)}</pre>
