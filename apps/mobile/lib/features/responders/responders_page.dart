@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/hernet_repository.dart';
+import '../../core/hernet_ui.dart';
 import 'responder_navigation_page.dart';
 import '../home/emergency_video_call_page.dart';
 
@@ -142,39 +143,33 @@ class _RespondersPageState extends State<RespondersPage> {
         );
       }
       final offers = snapshot.data ?? [];
-      if (offers.isEmpty) {
-        return const Center(
-          child: Padding(
-            padding: EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.volunteer_activism_outlined,
-                  size: 48,
-                  color: Color(0xFFD94691),
-                ),
-                SizedBox(height: 12),
-                Text(
-                  'No nearby requests',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Only a different, operator-approved HER-NET account with availability enabled and a recent location can receive an offer. You will never receive an offer for your own SOS.',
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        );
-      }
       return ListView.separated(
-        padding: const EdgeInsets.all(18),
-        itemCount: offers.length,
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        itemCount: offers.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
-          final offer = offers[index];
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const HerNetPageHeader(
+                  eyebrow: 'Responder network',
+                  title: 'Requests near you',
+                  subtitle: 'Help safely, with consent at every step.',
+                ),
+                if (offers.isEmpty)
+                  const HerNetInfoCard(
+                    icon: Icons.volunteer_activism_outlined,
+                    title: 'No active requests nearby',
+                    description: 'When an operator-approved responder receives an eligible request, it will appear here with an approximate distance.',
+                  )
+                else
+                  const HerNetSectionTitle('Available emergency requests'),
+                const SizedBox(height: 10),
+              ],
+            );
+          }
+          final offer = offers[index - 1];
           final distance =
               ((offer['approximate_distance_m'] as num?)?.toDouble() ?? 0)
                   .round();
