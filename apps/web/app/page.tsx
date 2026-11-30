@@ -1,4 +1,4 @@
-const prototypeUrl = "https://www.figma.com/design/qSxxW0rm9Aa1O44dpkH8gX";
+const prototypeUrl = "https://www.figma.com/design/oRlEWtG9ijU2ZWOL14ICmf/HER-NET-Mobile-App-Redesign?node-id=0-1";
 const downloadUrl = "https://github.com/shriramdawange/HER-NET/releases/latest/download/HER-NET-android.apk";
 
 function Mark({ light = false }: { light?: boolean }) {
@@ -86,14 +86,14 @@ export default function Home() {
           </p>
           <div className="hn-hero-actions">
             <a className="hn-button hn-button-primary" href={prototypeUrl} target="_blank" rel="noreferrer">
-              Explore clickable prototype <Arrow />
+              Explore mobile app design <Arrow />
             </a>
             <a className="hn-button hn-button-dark" href={downloadUrl}>
               <span className="hn-download-icon">↓</span> Download Android test build
             </a>
           </div>
           <div className="hn-hero-meta">
-            <span><i className="hn-check">✓</i> Interactive Figma prototype</span>
+            <span><i className="hn-check">✓</i> Mobile UI design</span>
             <span><i className="hn-check">✓</i> Android testing build</span>
             <span><i className="hn-check">✓</i> Restricted operator portal</span>
           </div>
@@ -180,7 +180,7 @@ export default function Home() {
               <div className="hn-platform-icon">⌖</div><span className="hn-platform-label">02 · COMMUNITY</span>
               <h3>Consent-led response</h3>
               <p>Nearby verified responders can offer help. Precise location remains hidden until approved.</p>
-              <a href={prototypeUrl} target="_blank" rel="noreferrer">View responder prototype <Arrow /></a>
+              <a href={prototypeUrl} target="_blank" rel="noreferrer">Explore app screens <Arrow /></a>
             </article>
             <article className="hn-platform-card">
               <div className="hn-platform-icon">▤</div><span className="hn-platform-label">03 · OPERATIONS</span>
@@ -198,7 +198,7 @@ export default function Home() {
           <h2>Try the prototype.<br /><em>See what we’re building.</em></h2>
           <p>HER-NET is an active prototype. The app and workflows are being tested; this page gives reviewers one dependable place to open the design, access the current Android build and reach the restricted operations portal.</p>
           <div className="hn-pilot-actions">
-            <a className="hn-button hn-button-primary" href={prototypeUrl} target="_blank" rel="noreferrer">Open Figma prototype <Arrow /></a>
+            <a className="hn-button hn-button-primary" href={prototypeUrl} target="_blank" rel="noreferrer">Open mobile app design <Arrow /></a>
             <a className="hn-text-link" href="/login">Police console sign-in <Arrow /></a>
           </div>
         </div>
@@ -221,7 +221,7 @@ export default function Home() {
         <div className="hn-container hn-footer-main">
           <a href="/" className="hn-brand hn-brand-footer"><Mark light /><span><strong>HER-NET</strong><small>PEOPLE AROUND. SAFETY WITHIN.</small></span></a>
           <div className="hn-footer-links">
-            <a href={prototypeUrl} target="_blank" rel="noreferrer">Figma prototype</a>
+            <a href={prototypeUrl} target="_blank" rel="noreferrer">Figma app design</a>
             <a href="/login">Police operations</a>
             <a href={downloadUrl}>Android APK</a>
             <a href="https://github.com/shriramdawange/HER-NET" target="_blank" rel="noreferrer">GitHub</a>
