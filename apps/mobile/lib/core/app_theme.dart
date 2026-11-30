@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
-  static const Color brand = Color(0xFF0F5E83);
-  static const Color deepBlue = Color(0xFF0A3C55);
-  static const Color ink = Color(0xFF04202E);
-  static const Color muted = Color(0xFF5F7886);
-  static const Color canvas = Color(0xFFF4F9FC);
-  static const Color paleBlue = Color(0xFFE1F2FA);
-  static const Color border = Color(0xFFD7E8F0);
-  static const Color success = Color(0xFF218568);
-  static const Color danger = Color(0xFFD64545);
+  static const Color brand = Color(0xFF3267E8);
+  static const Color deepBlue = Color(0xFF10243E);
+  static const Color ink = Color(0xFF172A43);
+  static const Color muted = Color(0xFF718096);
+  static const Color canvas = Color(0xFFF5F7FB);
+  static const Color paleBlue = Color(0xFFEDF3FF);
+  static const Color border = Color(0xFFE5EAF1);
+  static const Color success = Color(0xFF16866C);
+  static const Color teal = Color(0xFF17A995);
+  static const Color danger = Color(0xFFE84D64);
+  static const Color paleGreen = Color(0xFFEAF8F3);
+  static const Color paleRed = Color(0xFFFFF0F2);
 
   static ThemeData get light {
     final scheme = ColorScheme.fromSeed(
