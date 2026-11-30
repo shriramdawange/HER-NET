@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/hernet_repository.dart';
 import 'responder_navigation_page.dart';
+import '../home/emergency_video_call_page.dart';
 
 class RespondersPage extends StatefulWidget {
   const RespondersPage({super.key});
@@ -72,7 +73,7 @@ class _RespondersPageState extends State<RespondersPage> {
       final incident = Map<String, dynamic>.from(
         result['incident'] as Map? ?? {},
       );
-      await showDialog<void>(
+      final joinVideoCall = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Request accepted'),
@@ -82,14 +83,24 @@ class _RespondersPageState extends State<RespondersPage> {
             'Follow official instructions and do not approach if unsafe.',
           ),
           actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Continue to navigation'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context, true),
+              icon: const Icon(Icons.video_call_rounded),
+              label: const Text('Join video call'),
             ),
           ],
         ),
       );
       final incidentId = incident['id']?.toString();
+      if (incidentId != null && mounted && joinVideoCall == true) {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => EmergencyVideoCallPage(incidentId: incidentId),
+        ));
+      }
       if (incidentId != null && mounted) {
         await Navigator.of(context).push(
           MaterialPageRoute(
