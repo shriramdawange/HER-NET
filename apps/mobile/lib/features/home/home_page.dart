@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/location_service.dart';
 import '../../core/app_theme.dart';
+import '../../core/hernet_ui.dart';
 import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
@@ -162,30 +163,37 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 20,
         title: Row(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
               child: Image.asset(
                 'assets/branding/hernet_logo.png',
-                width: 38,
-                height: 38,
+                width: 34,
+                height: 34,
                 fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => const Icon(
-                  Icons.shield_rounded,
-                  size: 30,
-                  color: AppTheme.brand,
+                errorBuilder: (_, _, _) => const Icon(
+                  Icons.shield_rounded, size: 30, color: AppTheme.brand,
                 ),
               ),
             ),
             const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: .5)),
-                Text('YOUR SAFETY NETWORK', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-              ],
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('HER-NET', style: TextStyle(
+                    color: AppTheme.ink, fontWeight: FontWeight.w800,
+                    fontSize: 16, letterSpacing: .5,
+                  )),
+                  Text('YOUR SAFETY NETWORK', style: TextStyle(
+                    color: AppTheme.muted, fontSize: 9,
+                    fontWeight: FontWeight.w700, letterSpacing: .8,
+                  )),
+                ],
+              ),
             ),
           ],
         ),
@@ -196,13 +204,12 @@ class _HomePageState extends State<HomePage> {
               await _stopStationMonitor();
               try {
                 await PushNotificationService.instance.unregisterCurrentDevice();
-              } catch (_) {
-                // Signing out must remain possible if token cleanup is unavailable.
-              }
+              } catch (_) {}
               await Supabase.instance.client.auth.signOut();
             },
             icon: const Icon(Icons.logout_rounded),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: IndexedStack(index: _tab, children: pages),
@@ -588,15 +595,30 @@ class _OverviewState extends State<_Overview> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
     children: [
-      Text(
-        'Your safety network',
-        style: Theme.of(
-          context,
-        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      const HerNetPageHeader(
+        eyebrow: 'Personal safety',
+        title: 'Your safety, at a glance.',
+        subtitle: 'One session. Trusted people. Coordinated help.',
       ),
-      const SizedBox(height: 6),
-      const Text('One session. Trusted people. Coordinated help.'),
-      const SizedBox(height: 18),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F5EF),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle, color: AppTheme.success, size: 14),
+            SizedBox(width: 7),
+            Text('PROTECTION READY', style: TextStyle(
+              color: AppTheme.success, fontSize: 10,
+              fontWeight: FontWeight.w800, letterSpacing: .7,
+            )),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
       const CurrentLocationMap(height: 230),
       const SizedBox(height: 18),
       if (_activeIncidentId == null)
