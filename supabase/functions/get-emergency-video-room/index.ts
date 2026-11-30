@@ -85,12 +85,28 @@ Deno.serve(async (req: Request) => {
 
   if (!authorized) return json({ error: "You are not authorized to join this emergency call" }, 403);
 
-  // Room name is deterministic for participants but only disclosed after the
-  // server verifies incident membership. A production deployment requiring
-  // strict room-level access should configure Jitsi JWT authentication.
+  // Derive a high-entropy room name with a server-only HMAC key. The incident
+  // UUID alone must not let a person guess the public Jitsi room.
+  const hmacKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(serviceKey),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    hmacKey,
+    new TextEncoder().encode(incident.id),
+  );
+  const roomToken = Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 40);
+
   return json({
     incident_id: incident.id,
-    room_name: "hernet-emergency-" + incident.id,
+    room_name: "hernet-" + roomToken,
     provider: "meet.jit.si",
     recording_enabled: false,
   });
