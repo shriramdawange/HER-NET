@@ -138,9 +138,7 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
                     vertical: 7,
                   ),
                   child: Text(
-                    position == null
-                        ? 'Your location'
-                        : 'GPS accuracy ±${position.accuracy.round()} m',
+                    'LIVE LOCATION',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -150,12 +148,17 @@ class _CurrentLocationMapState extends State<CurrentLocationMap> {
               ),
             ),
             Positioned(
-              right: 10,
+              left: 10,
               bottom: 10,
-              child: IconButton.filledTonal(
-                tooltip: 'Refresh location',
-                onPressed: _locate,
-                icon: const Icon(Icons.my_location),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .96), borderRadius: BorderRadius.circular(12)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Current location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF04202E))),
+                    Text(position == null ? (_loading ? 'Finding GPS signal…' : 'GPS unavailable') : 'GPS signal · ±${position.accuracy.round()} m', style: const TextStyle(fontSize: 10, color: Color(0xFF5F7886))),
+                  ]),
+                ),
               ),
             ),
           ],
