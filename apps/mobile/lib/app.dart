@@ -9,7 +9,7 @@ class HerNetApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'HerNet',
+    title: 'HER-NET',
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: PushNotificationService.scaffoldMessengerKey,
     theme: AppTheme.light,
