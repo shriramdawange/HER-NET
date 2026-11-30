@@ -114,6 +114,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final pages = <Widget>[
       _Overview(
+        displayName: _displayName,
         stationAlertsEnabled: _stationAlertsEnabled,
         monitorReady: _stationMonitorReady,
         onStationAlertsChanged: _toggleStationAlerts,
@@ -251,11 +252,13 @@ class _HerNetNavigation extends StatelessWidget {
 
 class _Overview extends StatefulWidget {
   const _Overview({
+    required this.displayName,
     required this.stationAlertsEnabled,
     required this.monitorReady,
     required this.onStationAlertsChanged,
     required this.onOpenTab,
   });
+  final String displayName;
   final bool stationAlertsEnabled;
   final bool monitorReady;
   final ValueChanged<bool> onStationAlertsChanged;
@@ -483,7 +486,7 @@ class _OverviewState extends State<_Overview> {
     children: [
       Text(
         _activeIncidentId == null
-            ? 'Good ${DateTime.now().hour < 12 ? 'morning' : DateTime.now().hour < 17 ? 'afternoon' : 'evening'}, ${_displayName.trim().isEmpty ? 'there' : _displayName.trim().split(RegExp(r'\s+')).first}'
+            ? 'Good ${DateTime.now().hour < 12 ? 'morning' : DateTime.now().hour < 17 ? 'afternoon' : 'evening'}, ${widget.displayName.trim().isEmpty ? 'there' : widget.displayName.trim().split(RegExp(r'\s+')).first}'
             : 'Your emergency session',
         style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, color: AppTheme.ink),
       ),
