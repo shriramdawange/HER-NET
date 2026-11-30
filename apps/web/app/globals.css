@@ -30,6 +30,7 @@ a { color: inherit; text-decoration: none; }
 .sidebar { width: 250px; position: fixed; inset: 0 auto 0 0; background: var(--navy); color: #f8f5ff; display: flex; flex-direction: column; padding: 25px 16px 18px; z-index: 30; }
 .brand-lockup { display: flex; gap: 11px; align-items: center; padding: 0 10px; }
 .brand-mark { width: 38px; height: 38px; border-radius: 13px; background: #98D5EE; color: #0F5E83; display: grid; place-items: center; font: 800 20px Manrope, sans-serif; flex: none; }
+.brand-mark-image { width: 38px; height: 38px; border-radius: 13px; object-fit: contain; background: #fff; padding: 2px; flex: none; }
 .brand-name { font: 800 16px Manrope, sans-serif; letter-spacing: .04em; }
 .brand-subtitle { color: #98D5EE; font-size: 8px; letter-spacing: .17em; margin-top: 3px; }
 .sidebar-divider { height: 1px; background: rgba(255,255,255,.1); margin: 28px 6px 20px; }
