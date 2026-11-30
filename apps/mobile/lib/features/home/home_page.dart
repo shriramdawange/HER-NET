@@ -13,6 +13,7 @@ import '../profile/profile_page.dart';
 import '../responders/responders_page.dart';
 import '../stations/stations_page.dart';
 import 'current_location_map.dart';
+import 'emergency_video_call_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -53,7 +54,7 @@ class _HomePageState extends State<HomePage> {
     final shortId = incidentId.length >= 8
         ? incidentId.substring(0, 8).toUpperCase()
         : incidentId.toUpperCase();
-    await showDialog<void>(
+    final joinCall = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.sos_rounded, color: Color(0xFFD64545), size: 34),
@@ -62,13 +63,23 @@ class _HomePageState extends State<HomePage> {
           'A trusted HER-NET contact has activated SOS. Incident reference: HN-$shortId. Contact them as soon as possible. If there is immediate danger, call 112.',
         ),
         actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Got it'),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.video_call_rounded),
+            label: const Text('Join video call'),
           ),
         ],
       ),
     );
+    if (joinCall == true && mounted) {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => EmergencyVideoCallPage(incidentId: incidentId),
+      ));
+    }
   }
 
   Future<void> _loadStationPreference() async {
@@ -491,6 +502,14 @@ class _OverviewState extends State<_Overview> {
     }
   }
 
+  Future<void> _joinEmergencyVideoCall() async {
+    final incidentId = _activeIncidentId;
+    if (incidentId == null || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => EmergencyVideoCallPage(incidentId: incidentId),
+    ));
+  }
+
   Future<void> _revokeLocationAccess(String requestId) async {
     try {
       await _repository.respondToLocationRequest(requestId, 'revoke');
@@ -717,6 +736,15 @@ class _OverviewState extends State<_Overview> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _joinEmergencyVideoCall,
+                    icon: const Icon(Icons.video_call_rounded),
+                    label: const Text('START / JOIN VIDEO CALL'),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
