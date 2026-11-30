@@ -115,6 +115,26 @@ class HerNetRepository {
     return Map<String, dynamic>.from(response.data as Map);
   }
 
+  Future<String> getEmergencyVideoRoom(String incidentId) async {
+    final response = await _client.functions.invoke(
+      'get-emergency-video-room',
+      body: {'incident_id': incidentId},
+    );
+    if (response.status < 200 || response.status >= 300) {
+      final data = response.data;
+      final message = data is Map && data['error'] is String
+          ? data['error'] as String
+          : 'You are not authorized to join this emergency call.';
+      throw Exception(message);
+    }
+    final data = Map<String, dynamic>.from(response.data as Map);
+    final room = data['room_name']?.toString();
+    if (room == null || room.isEmpty) {
+      throw Exception('The server did not return a video room.');
+    }
+    return room;
+  }
+
   Future<Map<String, dynamic>> getMyActiveEmergencyStatus() async {
     final response = await _client.functions.invoke(
       'get-my-emergency-status',
