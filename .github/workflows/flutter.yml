@@ -72,6 +72,16 @@ jobs:
               raise SystemExit('Could not set Android applicationId to ' + package_name)
           Path('android/app/google-services.json').write_text(config_path.read_text())
 
+          # flutter_inappwebview_android 1.1.3 still references the legacy
+          # proguard-android.txt file. AGP 9 rejects it during configuration.
+          # Keep the documented compatibility switch until the plugin ships
+          # an AGP-9-compatible stable release.
+          gradle_properties = Path('android/gradle.properties')
+          properties_text = gradle_properties.read_text() if gradle_properties.exists() else ''
+          compatibility_flag = 'android.r8.proguardAndroidTxt.disallowed=false'
+          if compatibility_flag not in properties_text:
+              gradle_properties.write_text(properties_text.rstrip() + '\n' + compatibility_flag + '\n')
+
           def add_plugin(path, line):
               content = path.read_text()
               if 'com.google.gms.google-services' in content:
