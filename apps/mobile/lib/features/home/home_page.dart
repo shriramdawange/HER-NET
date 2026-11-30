@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/location_service.dart';
+import '../../core/hernet_logo.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
 import '../profile/profile_page.dart';
@@ -126,25 +127,18 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
+        toolbarHeight: 46,
         automaticallyImplyLeading: false,
         titleSpacing: 20,
         title: Row(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppTheme.brand.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Icon(Icons.shield_rounded, color: AppTheme.brand, size: 22),
-            ),
+            const HerNetLogoMark(size: 28),
             const SizedBox(width: 10),
             const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: .5, fontSize: 17)),
-                Text('YOUR SAFETY NETWORK', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: AppTheme.muted)),
+                Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .1, fontSize: 16, height: 1.2)),
+                Text('YOUR SAFETY NETWORK', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: .7, color: AppTheme.muted, height: 1.3)),
               ],
             ),
           ],
@@ -216,7 +210,7 @@ class _HerNetNavigation extends StatelessWidget {
     child: SafeArea(
       top: false,
       child: SizedBox(
-        height: 68,
+        height: 78,
         child: Row(
           children: List.generate(destinations.length, (index) {
             final item = destinations[index];
@@ -229,7 +223,7 @@ class _HerNetNavigation extends StatelessWidget {
                   children: [
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
-                      width: 34,
+                      width: 22,
                       height: 3,
                       margin: const EdgeInsets.only(bottom: 7),
                       decoration: BoxDecoration(
@@ -282,11 +276,22 @@ class _OverviewState extends State<_Overview> {
   final Set<String> _seenConsentRequests = {};
   final Map<String, String> _approvedConsentRequests = {};
   bool _checkingConsent = false;
+  int _trustedContactCount = 0;
 
   @override
   void initState() {
     super.initState();
     _restoreActiveSession();
+    _loadTrustedContactCount();
+  }
+
+  Future<void> _loadTrustedContactCount() async {
+    try {
+      final contacts = await _repository.getContacts();
+      if (mounted) setState(() => _trustedContactCount = contacts.length);
+    } catch (_) {
+      // Keep the dashboard useful if contact access is temporarily unavailable.
+    }
   }
 
   Future<void> _restoreActiveSession() async {
@@ -478,7 +483,7 @@ class _OverviewState extends State<_Overview> {
     children: [
       Text(
         _activeIncidentId == null
-            ? 'Good ${DateTime.now().hour < 12 ? 'morning' : DateTime.now().hour < 17 ? 'afternoon' : 'evening'}, ${_displayName.trim().isEmpty ? 'there' : _displayName.trim().split(RegExp(r'\\s+')).first}'
+            ? 'Good ${DateTime.now().hour < 12 ? 'morning' : DateTime.now().hour < 17 ? 'afternoon' : 'evening'}, ${_displayName.trim().isEmpty ? 'there' : _displayName.trim().split(RegExp(r'\s+')).first}'
             : 'Your emergency session',
         style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, color: AppTheme.ink),
       ),
@@ -511,7 +516,7 @@ class _OverviewState extends State<_Overview> {
       const _SectionTitle('Your safety tools'),
       const SizedBox(height: 10),
       Row(children: [
-        Expanded(child: _ToolTile(icon: Icons.people_alt_rounded, title: 'Safety Circle', subtitle: 'Trusted people', onTap: () => widget.onOpenTab(2))),
+        Expanded(child: _ToolTile(icon: Icons.people_alt_rounded, title: 'Safety Circle', subtitle: '$_trustedContactCount trusted ${_trustedContactCount == 1 ? 'person' : 'people'}', onTap: () => widget.onOpenTab(2))),
         const SizedBox(width: 12),
         Expanded(child: _ToolTile(icon: Icons.location_city_rounded, title: 'Police stations', subtitle: 'Find verified help', onTap: () => widget.onOpenTab(3))),
       ]),
@@ -533,34 +538,113 @@ class _OverviewState extends State<_Overview> {
   );
 }
 
-class _SosButton extends StatelessWidget {
+class _SosButton extends StatefulWidget {
   const _SosButton({required this.loading, required this.onPressed});
   final bool loading;
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onLongPress: loading ? null : onPressed,
-    child: SizedBox(
-    height: 62,
-    child: FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: AppTheme.danger,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        elevation: 2,
-        shadowColor: AppTheme.danger.withValues(alpha: .22),
+  State<_SosButton> createState() => _SosButtonState();
+}
+
+class _SosButtonState extends State<_SosButton> {
+  Timer? _holdTimer;
+  double _holdProgress = 0;
+
+  void _beginHold() {
+    if (widget.loading || _holdTimer != null) return;
+    _holdProgress = 0;
+    _holdTimer = Timer.periodic(const Duration(milliseconds: 40), (timer) {
+      if (!mounted || widget.loading) {
+        timer.cancel();
+        _holdTimer = null;
+        return;
+      }
+      setState(() {
+        _holdProgress = (_holdProgress + (0.04 / 3)).clamp(0.0, 1.0).toDouble();
+      });
+      if (_holdProgress >= 1) {
+        timer.cancel();
+        _holdTimer = null;
+        widget.onPressed();
+      }
+    });
+  }
+
+  void _endHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    if (mounted && _holdProgress != 0) setState(() => _holdProgress = 0);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SosButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.loading) _endHold();
+  }
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (_) => _beginHold(),
+    onPointerUp: (_) => _endHold(),
+    onPointerCancel: (_) => _endHold(),
+    child: Semantics(
+      button: true,
+      label: 'Send SOS',
+      hint: 'Press and hold for three seconds to start an emergency session',
+      child: Container(
+        height: 62,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: widget.loading ? AppTheme.danger.withValues(alpha: .7) : AppTheme.danger,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [BoxShadow(color: Color(0x2ED64545), blurRadius: 12, offset: Offset(0, 5))],
+        ),
+        child: Row(children: [
+          SizedBox(
+            width: 38,
+            height: 38,
+            child: Stack(alignment: Alignment.center, children: [
+              if (_holdProgress > 0)
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: _holdProgress,
+                    strokeWidth: 3,
+                    backgroundColor: Colors.white.withValues(alpha: .28),
+                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                  ),
+                ),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: const Text('SOS', style: TextStyle(color: AppTheme.danger, fontSize: 10, fontWeight: FontWeight.w900)),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              widget.loading
+                  ? 'CREATING SESSION…'
+                  : _holdProgress > 0
+                      ? 'KEEP HOLDING…'
+                      : 'HOLD TO SEND SOS',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: .45),
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Colors.white),
+        ]),
       ),
-      onPressed: loading ? null : () {},
-      child: Row(children: [
-        Container(width: 37, height: 37, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-          alignment: Alignment.center, child: const Text('SOS', style: TextStyle(color: AppTheme.danger, fontSize: 11, fontWeight: FontWeight.w900))),
-        const SizedBox(width: 14),
-        Expanded(child: Text(loading ? 'CREATING SESSION…' : 'HOLD TO SEND SOS', style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: .45))),
-        const Icon(Icons.chevron_right_rounded),
-      ]),
     ),
-  ),
   );
 }
 
