@@ -109,7 +109,7 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
       child: Scaffold(
         backgroundColor: AppTheme.ink,
         appBar: AppBar(
-          backgroundColor: AppTheme.navy,
+          backgroundColor: AppTheme.ink,
           foregroundColor: Colors.white,
           title: const Text('Emergency video call'),
           actions: [
@@ -186,7 +186,7 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
                             if (_joining)
                               const LinearProgressIndicator(
                                 minHeight: 2,
-                                color: AppTheme.azure,
+                                color: AppTheme.brand,
                               ),
                           ],
                         ),
