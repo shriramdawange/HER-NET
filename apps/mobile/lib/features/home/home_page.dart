@@ -35,19 +35,13 @@ class _HomePageState extends State<HomePage> {
     final push = PushNotificationService.instance;
     _incidentTapSubscription = push.incidentTaps.listen((incidentId) {
       if (!mounted) return;
-      setState(() => _tab = 1);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Emergency alert opened · ${incidentId.substring(0, 8).toUpperCase()}')),
-      );
+      unawaited(_showIncomingEmergencyAlert(incidentId));
     });
     final pendingIncidentId = push.takePendingIncidentId();
     if (pendingIncidentId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        setState(() => _tab = 1);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Emergency alert opened · ${pendingIncidentId.substring(0, 8).toUpperCase()}')),
-        );
+        unawaited(_showIncomingEmergencyAlert(pendingIncidentId));
       });
     }
   }
