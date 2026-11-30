@@ -1,7 +1,3 @@
-"use client";
-
-import "./landing.css";
-
 const prototypeUrl = "https://www.figma.com/design/qSxxW0rm9Aa1O44dpkH8gX";
 const downloadUrl = "https://github.com/shriramdawange/HER-NET/releases/latest/download/HER-NET-android.apk";
 
