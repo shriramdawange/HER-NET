@@ -249,6 +249,16 @@ class HerNetRepository {
     return List<Map<String, dynamic>>.from(rows);
   }
 
+  Future<List<Map<String, dynamic>>> getMyIncidentHistory() async {
+    final rows = await _client
+        .from('emergency_sessions')
+        .select('id, status, started_at')
+        .eq('user_id', _userId)
+        .order('started_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
   Future<List<Map<String, dynamic>>> getMyStationVisits() async {
     final rows = await _client
         .from('station_visits')

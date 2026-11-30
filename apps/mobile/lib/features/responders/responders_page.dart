@@ -124,12 +124,12 @@ class _RespondersPageState extends State<RespondersPage> {
                 Icon(
                   Icons.volunteer_activism_outlined,
                   size: 48,
-                  color: Color(0xFFD94691),
+                  color: Color(0xFF0F5E83),
                 ),
                 SizedBox(height: 12),
                 Text(
                   'No nearby requests',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
                 SizedBox(height: 8),
                 Text(
@@ -142,7 +142,7 @@ class _RespondersPageState extends State<RespondersPage> {
         );
       }
       return ListView.separated(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         itemCount: offers.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
@@ -158,7 +158,7 @@ class _RespondersPageState extends State<RespondersPage> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.crisis_alert, color: Color(0xFFD94691)),
+                      Icon(Icons.crisis_alert, color: Color(0xFF0F5E83)),
                       SizedBox(width: 8),
                       Text(
                         'Emergency nearby',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/hernet_logo.dart';
 import '../home/home_page.dart';
 
 class AuthGate extends StatelessWidget {
@@ -33,11 +34,7 @@ class _ConfigurationScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.shield_moon_outlined,
-              size: 58,
-              color: Color(0xFFD94691),
-            ),
+            const HerNetLogoMark(size: 58),
             const SizedBox(height: 16),
             Text('HER-NET', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 12),
@@ -139,11 +136,7 @@ class _AuthScreenState extends State<_AuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(
-                  Icons.shield_moon_outlined,
-                  size: 58,
-                  color: Color(0xFFD94691),
-                ),
+                const HerNetLogoMark(size: 58),
                 const SizedBox(height: 12),
                 Text(
                   'HER-NET',
