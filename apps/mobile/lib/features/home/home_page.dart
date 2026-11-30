@@ -46,6 +46,30 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _showIncomingEmergencyAlert(String incidentId) async {
+    if (!mounted) return;
+    setState(() => _tab = 0);
+    final shortId = incidentId.length >= 8
+        ? incidentId.substring(0, 8).toUpperCase()
+        : incidentId.toUpperCase();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.sos_rounded, color: Color(0xFFD64545), size: 34),
+        title: const Text('Emergency alert received'),
+        content: Text(
+          'A trusted HER-NET contact has activated SOS. Incident reference: HN-$shortId. Contact them as soon as possible. If there is immediate danger, call 112.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadStationPreference() async {
     try {
       final profile = await _repository.getMyProfile();
