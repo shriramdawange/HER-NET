@@ -617,41 +617,11 @@ class _PrivacyCard extends StatelessWidget {
   );
 }
 
-class _FeaturePanel extends StatelessWidget {
-  const _FeaturePanel({required this.icon, required this.title, required this.body, required this.tint});
-  final IconData icon;
-  final String title;
-  final String body;
-  final Color tint;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(18)),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, color: AppTheme.brand, size: 24),
-      const SizedBox(width: 12),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
-        const SizedBox(height: 5),
-        Text(body, style: const TextStyle(fontSize: 12, height: 1.45, color: AppTheme.muted)),
-      ])),
-    ]),
-  );
-}
-
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.title);
   final String title;
   @override
   Widget build(BuildContext context) => Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppTheme.ink));
-}
-
-class _Eyebrow extends StatelessWidget {
-  const _Eyebrow(this.label);
-  final String label;
-  @override
-  Widget build(BuildContext context) => Text(label, style: const TextStyle(color: AppTheme.brand, fontWeight: FontWeight.w900, fontSize: 10, letterSpacing: 1.2));
 }
 
 class _StatusPill extends StatelessWidget {
