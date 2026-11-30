@@ -168,7 +168,7 @@ Deno.serve(async (req) => {
   if (linkedContacts.length) {
     const { data: familyRows, error: queueError } = await admin.from("notification_outbox").insert(linkedContacts.map((contact) => ({
       user_id: userId, contact_id: contact.id, event_type: "emergency_sos", channel: "fcm_push",
-      payload: { title: "HER-NET SOS alert", incident_id: incident.id, message: "A trusted contact has activated an emergency session. Open HER-NET for authorized updates." },
+      payload: { title: "HER-NET SOS alert", incident_id: incident.id, message: reporterName + " has activated an emergency alert. Open HER-NET now to review." },
     }))).select("id");
     if (queueError) console.error("Could not queue family push alerts", queueError.message);
     if (familyRows) pushOutboxIds.push(...familyRows.map((row) => String(row.id)));
@@ -189,6 +189,22 @@ Deno.serve(async (req) => {
     }))).select("id");
     if (smsQueueError) console.error("Could not queue phone-only contact SMS alerts", smsQueueError.message);
     if (smsRows) smsOutboxIds.push(...smsRows.map((row) => String(row.id)));
+  }
+
+  // Dispatch trusted-circle SOS alerts immediately after their queue insert.
+  // Do not make family notifications wait for responder discovery and matching.
+  const contactPushIds = [...pushOutboxIds];
+  const contactPushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, contactPushIds);
+  pushOutboxIds.length = 0;
+  if (contactPushDispatch.status === "queued_not_sent" && contactPushIds.length > 0) {
+    const { error: contactDeliveryError } = await admin.from("notification_outbox").update({
+      status: "failed",
+      attempt_count: 1,
+      provider_status: "dispatch_failed",
+      last_attempt_at: new Date().toISOString(),
+      last_error: String(contactPushDispatch.error ?? "Push dispatcher could not be reached").slice(0, 400),
+    }).in("id", contactPushIds).eq("status", "queued");
+    if (contactDeliveryError) console.error("Could not record contact push dispatch failure", contactDeliveryError.message);
   }
 
   // Responder availability is account-persistent, but a location must be
@@ -267,7 +283,22 @@ Deno.serve(async (req) => {
       if (responderRows) pushOutboxIds.push(...responderRows.map((row) => String(row.id)));
     }
   }
-  const pushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
+  const responderPushDispatch = await dispatchPushQueue(url, anonKey, serviceKey, pushOutboxIds);
+  const pushAccepted = Number(contactPushDispatch.accepted_by_fcm ?? 0) +
+    Number(responderPushDispatch.accepted_by_fcm ?? 0);
+  const pushDispatch = {
+    status: pushAccepted > 0
+      ? "accepted_by_fcm"
+      : contactPushDispatch.status === "queued_not_sent" || responderPushDispatch.status === "queued_not_sent"
+      ? "queued_not_sent"
+      : contactPushDispatch.status === "no_recipients" && responderPushDispatch.status === "no_recipients"
+      ? "no_recipients"
+      : "processed_no_acceptance",
+    accepted_by_fcm: pushAccepted,
+    failed: Number(contactPushDispatch.failed ?? 0) + Number(responderPushDispatch.failed ?? 0),
+    skipped: Number(contactPushDispatch.skipped ?? 0) + Number(responderPushDispatch.skipped ?? 0),
+    error: contactPushDispatch.error ?? responderPushDispatch.error ?? null,
+  };
   const smsDispatch = await dispatchSmsQueue(url, anonKey, smsOutboxIds);
   if (pushDispatch.status === "queued_not_sent" && pushOutboxIds.length > 0) {
     const { error: deliveryUpdateError } = await admin.from("notification_outbox").update({
