@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/location_service.dart';
 import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
+import '../../core/hernet_ui.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -249,6 +250,11 @@ class _ProfilePageState extends State<ProfilePage>
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
+        const HerNetPageHeader(
+          eyebrow: 'Account & privacy',
+          title: 'Your safety profile',
+          subtitle: 'Keep your information and preferences up to date.',
+        ),
         const CircleAvatar(
           radius: 34,
           child: Icon(Icons.person_outline, size: 34),
