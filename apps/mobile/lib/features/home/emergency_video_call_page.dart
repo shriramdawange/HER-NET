@@ -62,10 +62,12 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
     PermissionRequest request,
   ) async {
     final requested = <Permission>[];
-    if (request.resources.any((r) => r.toLowerCase().contains('video'))) {
+    if (request.resources.contains(PermissionResourceType.CAMERA) ||
+        request.resources.contains(PermissionResourceType.CAMERA_AND_MICROPHONE)) {
       requested.add(Permission.camera);
     }
-    if (request.resources.any((r) => r.toLowerCase().contains('audio'))) {
+    if (request.resources.contains(PermissionResourceType.MICROPHONE) ||
+        request.resources.contains(PermissionResourceType.CAMERA_AND_MICROPHONE)) {
       requested.add(Permission.microphone);
     }
     if (requested.isEmpty) {
@@ -105,7 +107,7 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
         if (!didPop && room != null) unawaited(_leaveCall());
       },
       child: Scaffold(
-        backgroundColor: AppTheme.navy,
+        backgroundColor: AppTheme.ink,
         appBar: AppBar(
           backgroundColor: AppTheme.navy,
           foregroundColor: Colors.white,
@@ -121,7 +123,7 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
         body: SafeArea(
           child: _loading
               ? const Center(
-                  child: CircularProgressIndicator(color: AppTheme.azure),
+                  child: CircularProgressIndicator(color: AppTheme.brand),
                 )
               : _error != null
                   ? _CallError(message: _error!, onRetry: _prepareCall)
@@ -135,7 +137,7 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
                                 horizontal: 16,
                                 vertical: 10,
                               ),
-                              color: AppTheme.deep,
+                              color: AppTheme.ink,
                               child: const Text(
                                 'Share only what is necessary. This call uses Jitsi Meet. HER-NET does not record the call.',
                                 style: TextStyle(
