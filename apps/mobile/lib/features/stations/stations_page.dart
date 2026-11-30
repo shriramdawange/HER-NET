@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../core/location_service.dart';
 import '../../data/hernet_repository.dart';
+import '../../core/hernet_ui.dart';
 
 class StationsPage extends StatefulWidget {
   const StationsPage({super.key});
@@ -218,12 +219,11 @@ class _StationsPageState extends State<StationsPage> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(18),
     children: [
-      Text('Police stations', style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      const Text(
-        'Find verified police stations near your current location. Mapped OpenStreetMap entries are shown separately until their names and coordinates are checked against an authoritative source.',
+      const HerNetPageHeader(
+        eyebrow: 'Local support',
+        title: 'Verified police stations',
+        subtitle: 'Find official help and station contact details.',
       ),
-      const SizedBox(height: 14),
       Wrap(
         spacing: 10,
         runSpacing: 10,
