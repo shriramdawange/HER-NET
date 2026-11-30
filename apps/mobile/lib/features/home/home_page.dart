@@ -25,6 +25,7 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription<Position>? _stationSubscription;
   bool _stationAlertsEnabled = false;
   bool _stationMonitorReady = false;
+  String _displayName = '';
   int _tab = 0;
 
   static const _destinations = <_NavItem>[
@@ -45,8 +46,12 @@ class _HomePageState extends State<HomePage> {
     try {
       final profile = await _repository.getMyProfile();
       final enabled = profile['station_alerts_enabled'] == true;
+      final name = profile['display_name']?.toString().trim() ?? '';
       if (!mounted) return;
-      setState(() => _stationAlertsEnabled = enabled);
+      setState(() {
+        _stationAlertsEnabled = enabled;
+        _displayName = name;
+      });
       if (enabled) await _startStationMonitor();
     } catch (_) {}
   }
@@ -145,12 +150,31 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: _signOut,
-            icon: const Icon(Icons.logout_rounded),
+          PopupMenuButton<String>(
+            tooltip: 'Account options',
+            onSelected: (value) {
+              if (value == 'profile') {
+                setState(() => _tab = 4);
+              } else if (value == 'signout') {
+                _signOut();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'profile', child: Text('Profile')),
+              PopupMenuItem(value: 'signout', child: Text('Sign out')),
+            ],
+            child: CircleAvatar(
+              radius: 21,
+              backgroundColor: AppTheme.paleBlue,
+              child: Text(
+                _displayName.trim().isEmpty
+                    ? 'HN'
+                    : _displayName.trim().split(RegExp(r'\\s+')).take(2).map((part) => part.isEmpty ? '' : part[0].toUpperCase()).join(),
+                style: const TextStyle(color: AppTheme.brand, fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 14),
         ],
       ),
       body: SafeArea(
@@ -452,22 +476,26 @@ class _OverviewState extends State<_Overview> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
     children: [
-      Text(_activeIncidentId == null ? 'Good day' : 'Your emergency session',
-        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, color: AppTheme.ink)),
+      Text(
+        _activeIncidentId == null
+            ? 'Good ${DateTime.now().hour < 12 ? 'morning' : DateTime.now().hour < 17 ? 'afternoon' : 'evening'}, ${_displayName.trim().isEmpty ? 'there' : _displayName.trim().split(RegExp(r'\\s+')).first}'
+            : 'Your emergency session',
+        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, color: AppTheme.ink),
+      ),
       const SizedBox(height: 4),
-      Text(_activeIncidentId == null ? 'Your safety, at a glance.' : 'Stay connected. Your location updates while this session is active.',
-        style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
-      const SizedBox(height: 13),
+      Text(
+        _activeIncidentId == null ? 'Your safety, at a glance.' : 'Stay connected. Your location updates while this session is active.',
+        style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+      ),
+      const SizedBox(height: 11),
       _StatusPill(label: _activeIncidentId == null ? 'PROTECTION READY' : 'SOS SESSION ACTIVE',
         color: _activeIncidentId == null ? AppTheme.success : AppTheme.danger),
-      const SizedBox(height: 15),
-      const _SectionTitle('Live location'),
-      const SizedBox(height: 9),
+      const SizedBox(height: 13),
       const CurrentLocationMap(height: 150),
-      const SizedBox(height: 20),
+      const SizedBox(height: 17),
       const _SectionTitle('Emergency support'),
       const SizedBox(height: 4),
-      const Text('Press the button to alert your Safety Circle.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+      const Text('Press and hold to alert your Safety Circle.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
       const SizedBox(height: 10),
       if (_activeIncidentId == null)
         _SosButton(loading: _starting, onPressed: () => _startEmergency(context))
@@ -479,7 +507,7 @@ class _OverviewState extends State<_Overview> {
           onRevoke: _revokeLocationAccess,
           onClose: _closeEmergency,
         ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 18),
       const _SectionTitle('Your safety tools'),
       const SizedBox(height: 10),
       Row(children: [
@@ -487,9 +515,9 @@ class _OverviewState extends State<_Overview> {
         const SizedBox(width: 12),
         Expanded(child: _ToolTile(icon: Icons.location_city_rounded, title: 'Police stations', subtitle: 'Find verified help', onTap: () => widget.onOpenTab(3))),
       ]),
-      const SizedBox(height: 13),
+      const SizedBox(height: 12),
       _PrivacyCard(),
-      const SizedBox(height: 13),
+      const SizedBox(height: 12),
       Card(
         child: SwitchListTile(
           value: widget.stationAlertsEnabled,
@@ -511,7 +539,9 @@ class _SosButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => GestureDetector(
+    onLongPress: loading ? null : onPressed,
+    child: SizedBox(
     height: 62,
     child: FilledButton(
       style: FilledButton.styleFrom(
@@ -526,10 +556,11 @@ class _SosButton extends StatelessWidget {
         Container(width: 37, height: 37, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
           alignment: Alignment.center, child: const Text('SOS', style: TextStyle(color: AppTheme.danger, fontSize: 11, fontWeight: FontWeight.w900))),
         const SizedBox(width: 14),
-        Expanded(child: Text(loading ? 'CREATING SESSION…' : 'START SOS', style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: .7))),
-        const Icon(Icons.arrow_forward_rounded),
+        Expanded(child: Text(loading ? 'CREATING SESSION…' : 'HOLD TO SEND SOS', style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: .45))),
+        const Icon(Icons.chevron_right_rounded),
       ]),
     ),
+  ),
   );
 }
 
@@ -589,11 +620,11 @@ class _ToolTile extends StatelessWidget {
     onTap: onTap,
     borderRadius: BorderRadius.circular(18),
     child: Container(
-      height: 106,
+      height: 100,
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppTheme.border), borderRadius: BorderRadius.circular(18)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: AppTheme.brand),
+        Row(children: [Icon(icon, color: AppTheme.brand), const Spacer(), const Icon(Icons.chevron_right_rounded, color: AppTheme.brand, size: 19)]),
         const Spacer(),
         Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
         Text(subtitle, style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
