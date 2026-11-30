@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/location_service.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
@@ -25,6 +26,14 @@ class _HomePageState extends State<HomePage> {
   bool _stationAlertsEnabled = false;
   bool _stationMonitorReady = false;
   int _tab = 0;
+
+  static const _destinations = <_NavItem>[
+    _NavItem(Icons.home_rounded, 'Home'),
+    _NavItem(Icons.volunteer_activism_rounded, 'Respond'),
+    _NavItem(Icons.people_alt_rounded, 'Circle'),
+    _NavItem(Icons.location_city_rounded, 'Stations'),
+    _NavItem(Icons.person_rounded, 'Profile'),
+  ];
 
   @override
   void initState() {
@@ -56,9 +65,7 @@ class _HomePageState extends State<HomePage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
         );
       }
     }
@@ -68,15 +75,11 @@ class _HomePageState extends State<HomePage> {
     if (_stationSubscription != null) return;
     try {
       await _location.currentPosition();
-      _stationSubscription = _location.foregroundPositions().listen((
-        position,
-      ) async {
+      _stationSubscription = _location.foregroundPositions().listen((position) async {
         if (position.accuracy > 150) return;
         try {
           await _repository.checkPoliceStationArrival(position);
-          if (mounted && !_stationMonitorReady) {
-            setState(() => _stationMonitorReady = true);
-          }
+          if (mounted && !_stationMonitorReady) setState(() => _stationMonitorReady = true);
         } catch (_) {}
       });
     } catch (_) {
@@ -96,65 +99,136 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<void> _signOut() async {
+    await _stopStationMonitor();
+    await Supabase.instance.client.auth.signOut();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pages = [
+    final pages = <Widget>[
       _Overview(
         stationAlertsEnabled: _stationAlertsEnabled,
         monitorReady: _stationMonitorReady,
         onStationAlertsChanged: _toggleStationAlerts,
+        onOpenTab: (index) => setState(() => _tab = index),
       ),
-      const RespondersPage(),
+      const _RespondScreen(),
       const ContactsPage(),
       const StationsPage(),
       const ProfilePage(),
     ];
     return Scaffold(
+      backgroundColor: AppTheme.canvas,
       appBar: AppBar(
-        title: const Text(
-          'HER-NET',
-          style: TextStyle(fontWeight: FontWeight.w800),
+        automaticallyImplyLeading: false,
+        titleSpacing: 20,
+        title: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppTheme.brand.withValues(alpha: .10),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(Icons.shield_rounded, color: AppTheme.brand, size: 22),
+            ),
+            const SizedBox(width: 10),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: .5, fontSize: 17)),
+                Text('YOUR SAFETY NETWORK', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: AppTheme.muted)),
+              ],
+            ),
+          ],
         ),
         actions: [
           IconButton(
             tooltip: 'Sign out',
-            onPressed: () async {
-              await _stopStationMonitor();
-              await Supabase.instance.client.auth.signOut();
-            },
+            onPressed: _signOut,
             icon: const Icon(Icons.logout_rounded),
           ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: NavigationBar(
+      body: SafeArea(
+        top: false,
+        child: IndexedStack(index: _tab, children: pages),
+      ),
+      bottomNavigationBar: _HerNetNavigation(
         selectedIndex: _tab,
-        onDestinationSelected: (value) => setState(() => _tab = value),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.shield_outlined),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.volunteer_activism_outlined),
-            label: 'Respond',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            label: 'Circle',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.local_police_outlined),
-            label: 'Stations',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Profile',
-          ),
-        ],
+        destinations: _destinations,
+        onSelected: (value) => setState(() => _tab = value),
       ),
     );
   }
+}
+
+class _NavItem {
+  const _NavItem(this.icon, this.label);
+  final IconData icon;
+  final String label;
+}
+
+class _HerNetNavigation extends StatelessWidget {
+  const _HerNetNavigation({
+    required this.selectedIndex,
+    required this.destinations,
+    required this.onSelected,
+  });
+  final int selectedIndex;
+  final List<_NavItem> destinations;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(top: BorderSide(color: AppTheme.border)),
+      boxShadow: [BoxShadow(color: Color(0x0804202E), blurRadius: 18, offset: Offset(0, -5))],
+    ),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 68,
+        child: Row(
+          children: List.generate(destinations.length, (index) {
+            final item = destinations[index];
+            final selected = index == selectedIndex;
+            return Expanded(
+              child: InkWell(
+                onTap: () => onSelected(index),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 34,
+                      height: 3,
+                      margin: const EdgeInsets.only(bottom: 7),
+                      decoration: BoxDecoration(
+                        color: selected ? AppTheme.brand : Colors.transparent,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    Icon(item.icon, size: 21, color: selected ? AppTheme.brand : AppTheme.muted),
+                    const SizedBox(height: 4),
+                    Text(item.label, style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      color: selected ? AppTheme.ink : AppTheme.muted,
+                    )),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Overview extends StatefulWidget {
@@ -162,10 +236,12 @@ class _Overview extends StatefulWidget {
     required this.stationAlertsEnabled,
     required this.monitorReady,
     required this.onStationAlertsChanged,
+    required this.onOpenTab,
   });
   final bool stationAlertsEnabled;
   final bool monitorReady;
   final ValueChanged<bool> onStationAlertsChanged;
+  final ValueChanged<int> onOpenTab;
 
   @override
   State<_Overview> createState() => _OverviewState();
@@ -203,10 +279,7 @@ class _OverviewState extends State<_Overview> {
 
   void _startConsentPolling() {
     _consentPollTimer?.cancel();
-    _consentPollTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _checkLocationConsent(),
-    );
+    _consentPollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkLocationConsent());
     _checkLocationConsent();
   }
 
@@ -219,12 +292,9 @@ class _OverviewState extends State<_Overview> {
       for (final request in requests) {
         final id = request['id']?.toString();
         if (id == null || !mounted) continue;
-        final responder =
-            request['responder_name']?.toString() ?? 'A verified responder';
+        final responder = request['responder_name']?.toString() ?? 'A verified responder';
         if (request['status'] == 'approved') {
-          if (_approvedConsentRequests[id] != responder) {
-            setState(() => _approvedConsentRequests[id] = responder);
-          }
+          if (_approvedConsentRequests[id] != responder) setState(() => _approvedConsentRequests[id] = responder);
           continue;
         }
         if (!_seenConsentRequests.add(id)) continue;
@@ -233,32 +303,19 @@ class _OverviewState extends State<_Overview> {
           barrierDismissible: false,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Share your live location?'),
-            content: Text(
-              '$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.',
-            ),
+            content: Text('$responder has accepted your SOS and is requesting your precise live location to navigate to you. Share only if you feel comfortable. You can revoke access later.'),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Deny'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Allow location'),
-              ),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Deny')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow location')),
             ],
           ),
         );
         if (!mounted) return;
-        await _repository.respondToLocationRequest(
-          id,
-          allow == true ? 'approve' : 'reject',
-        );
-        if (allow == true && mounted) {
-          setState(() => _approvedConsentRequests[id] = responder);
-        }
+        await _repository.respondToLocationRequest(id, allow == true ? 'approve' : 'reject');
+        if (allow == true && mounted) setState(() => _approvedConsentRequests[id] = responder);
       }
     } catch (_) {
-      // The next foreground poll retries; no coordinates are exposed on failure.
+      // Retry on the next foreground poll; no coordinates are exposed on failure.
     } finally {
       _checkingConsent = false;
     }
@@ -266,14 +323,12 @@ class _OverviewState extends State<_Overview> {
 
   void _startIncidentLocationStream(String incidentId) {
     _incidentSubscription?.cancel();
-    _incidentSubscription = _location.foregroundPositions().listen((
-      position,
-    ) async {
+    _incidentSubscription = _location.foregroundPositions().listen((position) async {
       if (position.accuracy > 200) return;
       try {
         await _repository.updateEmergencyLocation(incidentId, position);
       } catch (_) {
-        // Keep the local session active; the next GPS event retries.
+        // The next GPS event retries while the local session remains active.
       }
     });
   }
@@ -289,14 +344,8 @@ class _OverviewState extends State<_Overview> {
           'This prototype does not dispatch police or guarantee message delivery.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Start SOS'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Start SOS')),
         ],
       ),
     );
@@ -306,19 +355,11 @@ class _OverviewState extends State<_Overview> {
       context: context,
       barrierDismissible: false,
       builder: (_) => const AlertDialog(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 16),
-            Expanded(
-              child: Text('Getting your location and creating the incident…'),
-            ),
-          ],
-        ),
+        content: Row(children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 16),
+          Expanded(child: Text('Getting your location and creating the incident…')),
+        ]),
       ),
     );
     try {
@@ -326,11 +367,7 @@ class _OverviewState extends State<_Overview> {
       final result = await _repository.startEmergency(position);
       final incidentId = result['incident_id']?.toString();
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (incidentId == null) {
-        throw Exception('The server did not return an incident ID.');
-      }
-      // `mounted` (State) and `context.mounted` (this method's context) differ
-      // across the async gap; guard both before touching context.
+      if (incidentId == null) throw Exception('The server did not return an incident ID.');
       if (!mounted || !context.mounted) return;
       setState(() {
         _activeIncidentId = incidentId;
@@ -342,33 +379,18 @@ class _OverviewState extends State<_Overview> {
       final pushAccepted = (result['push_accepted_by_fcm'] as num?)?.toInt() ?? 0;
       final pushError = result['push_dispatch_error']?.toString();
       final dispatchMessage = switch (pushStatus) {
-        'accepted_by_fcm' =>
-          'FCM accepted $pushAccepted alert(s). Check the recipient devices to confirm they appear.',
-        'processed_no_acceptance' =>
-          'Emergency session created, but no recipient device accepted the push alert. Call your trusted contacts directly.',
-        'queued_not_sent' =>
-          'Emergency session created, but alert dispatch failed: ${pushError ?? 'unknown dispatch error'}. Call your trusted contacts directly.',
-        'no_recipients' =>
-          'Emergency session created, but no eligible push recipients were found. Link trusted HER-NET accounts or configure SMS.',
-        _ =>
-          'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
+        'accepted_by_fcm' => 'FCM accepted $pushAccepted alert(s). Check the recipient devices to confirm they appear.',
+        'processed_no_acceptance' => 'Emergency session created, but no recipient device accepted the push alert. Call your trusted contacts directly.',
+        'queued_not_sent' => 'Emergency session created, but alert dispatch failed: ${pushError ?? 'unknown dispatch error'}. Call your trusted contacts directly.',
+        'no_recipients' => 'Emergency session created, but no eligible push recipients were found. Link trusted HER-NET accounts or configure SMS.',
+        _ => 'Emergency session created. Notification status is not confirmed. Contact your trusted people directly.',
       };
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 10),
-          content: Text(dispatchMessage),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 10), content: Text(dispatchMessage)));
     } catch (error) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      // Guard `context.mounted`, not just State `mounted`, before using context.
       if (!mounted || !context.mounted) return;
       setState(() => _starting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
     }
   }
 
@@ -377,11 +399,7 @@ class _OverviewState extends State<_Overview> {
       await _repository.respondToLocationRequest(requestId, 'revoke');
       if (mounted) setState(() => _approvedConsentRequests.remove(requestId));
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
     }
   }
 
@@ -392,18 +410,10 @@ class _OverviewState extends State<_Overview> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm you are safe'),
-        content: const Text(
-          'Close this emergency session? This stops the live location updates.',
-        ),
+        content: const Text('Close this emergency session? This stops the live location updates.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep active'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text("I'm safe"),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep active')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text("I'm safe")),
         ],
       ),
     );
@@ -422,15 +432,11 @@ class _OverviewState extends State<_Overview> {
         _seenConsentRequests.clear();
         _closing = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Emergency session closed.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Emergency session closed.')));
     } catch (error) {
       if (mounted) {
         setState(() => _closing = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
   }
@@ -444,165 +450,247 @@ class _OverviewState extends State<_Overview> {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+    padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
     children: [
-      Text(
-        'Your safety network',
-        style: Theme.of(
-          context,
-        ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 6),
-      const Text('One session. Trusted people. Coordinated help.'),
-      const SizedBox(height: 18),
-      const CurrentLocationMap(height: 230),
-      const SizedBox(height: 18),
+      Text(_activeIncidentId == null ? 'Good day' : 'Your emergency session',
+        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900, color: AppTheme.ink)),
+      const SizedBox(height: 4),
+      Text(_activeIncidentId == null ? 'Your safety, at a glance.' : 'Stay connected. Your location updates while this session is active.',
+        style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
+      const SizedBox(height: 13),
+      _StatusPill(label: _activeIncidentId == null ? 'PROTECTION READY' : 'SOS SESSION ACTIVE',
+        color: _activeIncidentId == null ? AppTheme.success : AppTheme.danger),
+      const SizedBox(height: 15),
+      const _SectionTitle('Live location'),
+      const SizedBox(height: 9),
+      const CurrentLocationMap(height: 150),
+      const SizedBox(height: 20),
+      const _SectionTitle('Emergency support'),
+      const SizedBox(height: 4),
+      const Text('Press the button to alert your Safety Circle.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+      const SizedBox(height: 10),
       if (_activeIncidentId == null)
-        Card(
-          color: const Color(0xFFFFECF5),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.sos_rounded,
-                  color: Color(0xFFD51F6D),
-                  size: 38,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Need help?',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'HER-NET will create an incident and queue alerts for configured contacts. '
-                  'This prototype does not dispatch police or guarantee message delivery.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _starting
-                        ? null
-                        : () => _startEmergency(context),
-                    child: Text(_starting ? 'Please wait…' : 'START SOS'),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        _SosButton(loading: _starting, onPressed: () => _startEmergency(context))
+      else
+        _ActiveSessionCard(
+          incidentId: _activeIncidentId!,
+          closing: _closing,
+          approved: _approvedConsentRequests,
+          onRevoke: _revokeLocationAccess,
+          onClose: _closeEmergency,
         ),
-      if (_activeIncidentId != null)
-        Card(
-          color: const Color(0xFFFFECF5),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.sos_rounded,
-                  color: Color(0xFFD51F6D),
-                  size: 38,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Incident: $_activeIncidentId',
-                  style: const TextStyle(fontSize: 11),
-                ),
-                ..._approvedConsentRequests.entries.map(
-                  (entry) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('Sharing live location with ${entry.value}'),
-                    trailing: TextButton(
-                      onPressed: () => _revokeLocationAccess(entry.key),
-                      child: const Text('Revoke'),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _closing ? null : _closeEmergency,
-                    child: Text(
-                      _closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION",
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 20),
+      const _SectionTitle('Your safety tools'),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _ToolTile(icon: Icons.people_alt_rounded, title: 'Safety Circle', subtitle: 'Trusted people', onTap: () => widget.onOpenTab(2))),
+        const SizedBox(width: 12),
+        Expanded(child: _ToolTile(icon: Icons.location_city_rounded, title: 'Police stations', subtitle: 'Find verified help', onTap: () => widget.onOpenTab(3))),
+      ]),
+      const SizedBox(height: 13),
+      _PrivacyCard(),
+      const SizedBox(height: 13),
       Card(
         child: SwitchListTile(
           value: widget.stationAlertsEnabled,
           onChanged: widget.onStationAlertsChanged,
-          title: const Text(
-            'Police-station arrival alerts',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          subtitle: Text(
-            widget.stationAlertsEnabled
-                ? (widget.monitorReady
-                      ? 'Foreground location monitoring is active.'
-                      : 'Waiting for a reliable location fix.')
-                : 'Opt in to notify your safety circle when you reach a verified police station.',
-          ),
-          secondary: const Icon(
-            Icons.local_police_outlined,
-            color: Color(0xFFD94691),
-          ),
+          title: const Text('Police-station arrival alerts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+          subtitle: Text(widget.stationAlertsEnabled
+            ? (widget.monitorReady ? 'Foreground location monitoring is active.' : 'Waiting for a reliable location fix.')
+            : 'Opt in to notify your safety circle when you reach a verified police station.'),
+          secondary: const Icon(Icons.verified_user_outlined, color: AppTheme.brand),
         ),
-      ),
-      const SizedBox(height: 10),
-      const _InfoCard(
-        icon: Icons.verified_user_outlined,
-        title: 'Verified responders',
-        description:
-            'Responders must be approved by an operator. Accepting a request is logged.',
-      ),
-      const SizedBox(height: 10),
-      const _InfoCard(
-        icon: Icons.lock_outline,
-        title: 'Your location stays private',
-        description:
-            'Nearby users receive an approximate alert. Exact location is shared only after she explicitly approves a named responder, and she can revoke access at any time.',
-      ),
-      const SizedBox(height: 10),
-      const _InfoCard(
-        icon: Icons.call_outlined,
-        title: 'Keep official help available',
-        description:
-            'HER-NET is not a replacement for emergency services. In India, call 112 when immediate assistance is needed.',
       ),
     ],
   );
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({
-    required this.icon,
-    required this.title,
-    required this.description,
+class _RespondScreen extends StatelessWidget {
+  const _RespondScreen();
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+    children: [
+      const _Eyebrow('COMMUNITY SUPPORT'),
+      const SizedBox(height: 8),
+      Text('Respond nearby', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      const Text('Choose when you are available to help someone nearby.', style: TextStyle(color: AppTheme.muted)),
+      const SizedBox(height: 20),
+      const _FeaturePanel(
+        icon: Icons.volunteer_activism_rounded,
+        title: 'Be there for someone',
+        body: 'Approved responders can receive nearby emergency offers. Your account must be verified by an authorised operator before you can accept a request.',
+        tint: AppTheme.paleBlue,
+      ),
+      const SizedBox(height: 14),
+      const RespondersPage(),
+    ],
+  );
+}
+
+class _SosButton extends StatelessWidget {
+  const _SosButton({required this.loading, required this.onPressed});
+  final bool loading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 62,
+    child: FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.danger,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        elevation: 2,
+        shadowColor: AppTheme.danger.withValues(alpha: .22),
+      ),
+      onPressed: loading ? null : onPressed,
+      child: Row(children: [
+        Container(width: 37, height: 37, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+          alignment: Alignment.center, child: const Text('SOS', style: TextStyle(color: AppTheme.danger, fontSize: 11, fontWeight: FontWeight.w900))),
+        const SizedBox(width: 14),
+        Expanded(child: Text(loading ? 'CREATING SESSION…' : 'START SOS', style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: .7))),
+        const Icon(Icons.arrow_forward_rounded),
+      ]),
+    ),
+  );
+}
+
+class _ActiveSessionCard extends StatelessWidget {
+  const _ActiveSessionCard({
+    required this.incidentId,
+    required this.closing,
+    required this.approved,
+    required this.onRevoke,
+    required this.onClose,
   });
-  final IconData icon;
-  final String title;
-  final String description;
+  final String incidentId;
+  final bool closing;
+  final Map<String, String> approved;
+  final ValueChanged<String> onRevoke;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) => Card(
-    child: ListTile(
-      contentPadding: const EdgeInsets.all(16),
-      leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 5),
-        child: Text(description),
-      ),
+    color: const Color(0xFFFFF5F4),
+    child: Padding(
+      padding: const EdgeInsets.all(17),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.emergency_rounded, color: AppTheme.danger),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Emergency session is active', style: TextStyle(fontWeight: FontWeight.w900))),
+          const _StatusPill(label: 'LIVE', color: AppTheme.danger),
+        ]),
+        const SizedBox(height: 8),
+        Text('Incident: $incidentId', style: const TextStyle(fontSize: 10, color: AppTheme.muted)),
+        ...approved.entries.map((entry) => ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('Sharing live location with ${entry.value}'),
+          trailing: TextButton(onPressed: () => onRevoke(entry.key), child: const Text('Revoke')),
+        )),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: OutlinedButton(
+          onPressed: closing ? null : onClose,
+          child: Text(closing ? 'CLOSING…' : "I'M SAFE — CLOSE SESSION"),
+        )),
+      ]),
     ),
+  );
+}
+
+class _ToolTile extends StatelessWidget {
+  const _ToolTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(18),
+    child: Container(
+      height: 106,
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppTheme.border), borderRadius: BorderRadius.circular(18)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: AppTheme.brand),
+        const Spacer(),
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        Text(subtitle, style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
+      ]),
+    ),
+  );
+}
+
+class _PrivacyCard extends StatelessWidget {
+  const _PrivacyCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(color: AppTheme.paleBlue, borderRadius: BorderRadius.circular(16)),
+    child: const Row(children: [
+      Icon(Icons.lock_outline_rounded, color: AppTheme.deepBlue),
+      SizedBox(width: 12),
+      Expanded(child: Text('Your exact location stays private until you approve a named responder.', style: TextStyle(color: AppTheme.deepBlue, fontSize: 12, height: 1.35))),
+    ]),
+  );
+}
+
+class _FeaturePanel extends StatelessWidget {
+  const _FeaturePanel({required this.icon, required this.title, required this.body, required this.tint});
+  final IconData icon;
+  final String title;
+  final String body;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(18)),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: AppTheme.brand, size: 24),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        const SizedBox(height: 5),
+        Text(body, style: const TextStyle(fontSize: 12, height: 1.45, color: AppTheme.muted)),
+      ])),
+    ]),
+  );
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title);
+  final String title;
+  @override
+  Widget build(BuildContext context) => Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppTheme.ink));
+}
+
+class _Eyebrow extends StatelessWidget {
+  const _Eyebrow(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => Text(label, style: const TextStyle(color: AppTheme.brand, fontWeight: FontWeight.w900, fontSize: 10, letterSpacing: 1.2));
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.color});
+  final String label;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+    decoration: BoxDecoration(color: color.withValues(alpha: .10), borderRadius: BorderRadius.circular(20)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 7),
+      Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: .8, color: color)),
+    ]),
   );
 }
