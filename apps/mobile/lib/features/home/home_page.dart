@@ -113,7 +113,7 @@ class _HomePageState extends State<HomePage> {
         onStationAlertsChanged: _toggleStationAlerts,
         onOpenTab: (index) => setState(() => _tab = index),
       ),
-      const _RespondScreen(),
+      const RespondersPage(),
       const ContactsPage(),
       const StationsPage(),
       const ProfilePage(),
@@ -501,31 +501,6 @@ class _OverviewState extends State<_Overview> {
           secondary: const Icon(Icons.verified_user_outlined, color: AppTheme.brand),
         ),
       ),
-    ],
-  );
-}
-
-class _RespondScreen extends StatelessWidget {
-  const _RespondScreen();
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-    children: [
-      const _Eyebrow('COMMUNITY SUPPORT'),
-      const SizedBox(height: 8),
-      Text('Respond nearby', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
-      const SizedBox(height: 6),
-      const Text('Choose when you are available to help someone nearby.', style: TextStyle(color: AppTheme.muted)),
-      const SizedBox(height: 20),
-      const _FeaturePanel(
-        icon: Icons.volunteer_activism_rounded,
-        title: 'Be there for someone',
-        body: 'Approved responders can receive nearby emergency offers. Your account must be verified by an authorised operator before you can accept a request.',
-        tint: AppTheme.paleBlue,
-      ),
-      const SizedBox(height: 14),
-      const RespondersPage(),
     ],
   );
 }
