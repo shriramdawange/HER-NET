@@ -63,6 +63,7 @@ export function LiveCommandCenter({ role }: Props) {
   const [deliveryRows,setDeliveryRows] = useState<DeliveryRow[]>([]);
   const [deliveryError,setDeliveryError] = useState<string | null>(null);
   const [reportBusy,setReportBusy] = useState(false);
+  const [reportPreview,setReportPreview] = useState<string | null>(null);
   const [desktopPermission,setDesktopPermission] = useState<NotificationPermission>("default");
   const knownActiveIncidentIds = useRef<Set<string> | null>(null);
   const [selectedId,setSelectedId] = useState<string | null>(null);
@@ -396,6 +397,30 @@ export function LiveCommandCenter({ role }: Props) {
   const latestLocationText = (incident: Incident) =>
     incident.latitude.toFixed(6) + ", " + incident.longitude.toFixed(6);
 
+  const viewInvestigation = async (incident: Incident) => {
+    setReportBusy(true);
+    setNotice(null);
+    try {
+      const { data, error: snapshotError } = await supabase
+        .from("incident_investigation_snapshots")
+        .select("version,report_json,sha256,is_final,generated_at")
+        .eq("emergency_id", incident.id)
+        .single();
+      if (snapshotError) throw snapshotError;
+      setReportPreview(JSON.stringify({
+        generated_at: data.generated_at,
+        snapshot_version: data.version,
+        sha256: data.sha256,
+        final_snapshot: data.is_final,
+        report: data.report_json,
+      }, null, 2));
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Could not load the investigation JSON.");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   const downloadInvestigation = async (incident: Incident) => {
     setReportBusy(true);
     setNotice(null);
@@ -548,6 +573,14 @@ export function LiveCommandCenter({ role }: Props) {
                 </a>
                 <button
                   type="button"
+                  className="button button-secondary"
+                  disabled={reportBusy}
+                  onClick={() => void viewInvestigation(selected)}
+                >
+                  View investigation JSON
+                </button>
+                <button
+                  type="button"
                   className="button button-primary"
                   disabled={reportBusy}
                   onClick={() => void downloadInvestigation(selected)}
@@ -556,6 +589,15 @@ export function LiveCommandCenter({ role }: Props) {
                 </button>
               </div>
 
+              {reportPreview && (
+                <div role="dialog" aria-modal="true" aria-label="Investigation JSON" className="detail-panel" style={{marginTop:14,border:"1px solid var(--line)",borderRadius:12}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:10}}>
+                    <strong>Investigation record · JSON</strong>
+                    <button type="button" className="button button-secondary" onClick={() => setReportPreview(null)}>Close</button>
+                  </div>
+                  <pre className="timeline-details" style={{maxHeight:420}}>{reportPreview}</pre>
+                </div>
+              )}
               {role === "super_admin" && ["active","responder_assigned"].includes(selected.status) && (
                 <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
                   <select className="select-field" style={{maxWidth:260}} value={stationChoice} onChange={(e) => setStationChoice(e.target.value)}>
