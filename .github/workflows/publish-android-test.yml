@@ -39,7 +39,6 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          import re
 
           config_path = Path('google-services.json')
           if not config_path.exists():
@@ -54,22 +53,14 @@ jobs:
               gradle = Path('android/app/build.gradle')
           if not gradle.exists():
               raise SystemExit('Android Gradle file was not generated.')
+          gradle_text = gradle.read_text()
+          valid_ids = [
+              'applicationId = "' + package_name + '"',
+              'applicationId "' + package_name + '"',
+          ]
+          if not any(value in gradle_text for value in valid_ids):
+              raise SystemExit('Android applicationId does not match Firebase package.')
 
-          text = gradle.read_text()
-          text, count = re.subn(
-              r'(?m)^(\\s*applicationId\\s*(?:=\\s*)?)"[^"]+"',
-              lambda m: m.group(1) + '"' + package_name + '"',
-              text,
-              count=1,
-          )
-          if count == 0:
-              match = re.search(r'(?m)^(\\s*)defaultConfig\\s*\\{', text)
-              if not match:
-                  raise SystemExit('No defaultConfig block found.')
-              indent = match.group(1) + '    '
-              line = indent + ('applicationId = "' + package_name + '"' if gradle.suffix == '.kts' else 'applicationId "' + package_name + '"')
-              text = text[:match.end()] + '\\n' + line + text[match.end():]
-          gradle.write_text(text)
           Path('android/app/google-services.json').write_text(config_path.read_text())
 
           def add_plugin(path, line):
@@ -77,7 +68,7 @@ jobs:
               if 'com.google.gms.google-services' not in value:
                   if 'plugins {' not in value:
                       raise SystemExit('No plugins block in ' + str(path))
-                  value = value.replace('plugins {', 'plugins {\\n    ' + line, 1)
+                  value = value.replace('plugins {', 'plugins {' + chr(10) + '    ' + line, 1)
                   path.write_text(value)
 
           settings = Path('android/settings.gradle.kts')
@@ -100,7 +91,11 @@ jobs:
           ]:
               entry = '<uses-permission android:name="' + permission + '" />'
               if entry not in contents:
-                  contents = contents.replace('<application', '    ' + entry + '\\n    <application', 1)
+                  contents = contents.replace(
+                      '<application',
+                      '    ' + entry + chr(10) + '    <application',
+                      1,
+                  )
           manifest.write_text(contents)
           PY
 
@@ -113,7 +108,7 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
 
-      - name: Build signed-for-testing Android APK
+      - name: Build Android testing APK
         run: flutter build apk --debug
 
       - name: Prepare stable download asset
