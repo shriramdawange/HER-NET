@@ -169,7 +169,7 @@ class _HomePageState extends State<HomePage> {
               child: Text(
                 _displayName.trim().isEmpty
                     ? 'HN'
-                    : _displayName.trim().split(RegExp(r'\\s+')).take(2).map((part) => part.isEmpty ? '' : part[0].toUpperCase()).join(),
+                    : _displayName.trim().split(RegExp(r'\s+')).take(2).map((part) => part.isEmpty ? '' : part[0].toUpperCase()).join(),
                 style: const TextStyle(color: AppTheme.brand, fontWeight: FontWeight.w800, fontSize: 13),
               ),
             ),
@@ -551,7 +551,7 @@ class _SosButton extends StatelessWidget {
         elevation: 2,
         shadowColor: AppTheme.danger.withValues(alpha: .22),
       ),
-      onPressed: loading ? null : onPressed,
+      onPressed: loading ? null : () {},
       child: Row(children: [
         Container(width: 37, height: 37, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
           alignment: Alignment.center, child: const Text('SOS', style: TextStyle(color: AppTheme.danger, fontSize: 11, fontWeight: FontWeight.w900))),
