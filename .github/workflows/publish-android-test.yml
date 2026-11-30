@@ -1,0 +1,137 @@
+name: Publish HER-NET Android Testing Build
+
+permissions:
+  contents: write
+
+on:
+  push:
+    branches:
+      - feature/mobile-figma-redesign
+    paths:
+      - 'apps/mobile/**'
+      - '.github/workflows/publish-android-test.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project
+        run: flutter create --platforms=android --org in.gensolutions --project-name her_net .
+
+      - name: Apply HER-NET app identity
+        run: python3 tool/configure_android.py
+
+      - name: Configure Firebase and Android permissions
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import re
+
+          config_path = Path('google-services.json')
+          if not config_path.exists():
+              raise SystemExit('google-services.json is missing.')
+          config = json.loads(config_path.read_text())
+          package_name = config['client'][0]['client_info']['android_client_info']['package_name']
+          if package_name != 'in.gensolutions.her_net':
+              raise SystemExit('Firebase package mismatch: ' + package_name)
+
+          gradle = Path('android/app/build.gradle.kts')
+          if not gradle.exists():
+              gradle = Path('android/app/build.gradle')
+          if not gradle.exists():
+              raise SystemExit('Android Gradle file was not generated.')
+
+          text = gradle.read_text()
+          text, count = re.subn(
+              r'(?m)^(\\s*applicationId\\s*(?:=\\s*)?)"[^"]+"',
+              lambda m: m.group(1) + '"' + package_name + '"',
+              text,
+              count=1,
+          )
+          if count == 0:
+              match = re.search(r'(?m)^(\\s*)defaultConfig\\s*\\{', text)
+              if not match:
+                  raise SystemExit('No defaultConfig block found.')
+              indent = match.group(1) + '    '
+              line = indent + ('applicationId = "' + package_name + '"' if gradle.suffix == '.kts' else 'applicationId "' + package_name + '"')
+              text = text[:match.end()] + '\\n' + line + text[match.end():]
+          gradle.write_text(text)
+          Path('android/app/google-services.json').write_text(config_path.read_text())
+
+          def add_plugin(path, line):
+              value = path.read_text()
+              if 'com.google.gms.google-services' not in value:
+                  if 'plugins {' not in value:
+                      raise SystemExit('No plugins block in ' + str(path))
+                  value = value.replace('plugins {', 'plugins {\\n    ' + line, 1)
+                  path.write_text(value)
+
+          settings = Path('android/settings.gradle.kts')
+          if settings.exists():
+              add_plugin(settings, 'id("com.google.gms.google-services") version "4.6.0" apply false')
+              add_plugin(gradle, 'id("com.google.gms.google-services")')
+          else:
+              settings = Path('android/settings.gradle')
+              if not settings.exists():
+                  raise SystemExit('Android settings.gradle missing.')
+              add_plugin(settings, "id 'com.google.gms.google-services' version '4.6.0' apply false")
+              add_plugin(gradle, "id 'com.google.gms.google-services'")
+
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          contents = manifest.read_text()
+          for permission in [
+              'android.permission.ACCESS_COARSE_LOCATION',
+              'android.permission.ACCESS_FINE_LOCATION',
+              'android.permission.POST_NOTIFICATIONS',
+          ]:
+              entry = '<uses-permission android:name="' + permission + '" />'
+              if entry not in contents:
+                  contents = contents.replace('<application', '    ' + entry + '\\n    <application', 1)
+          manifest.write_text(contents)
+          PY
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze and test
+        run: |
+          dart format lib test
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build signed-for-testing Android APK
+        run: flutter build apk --debug
+
+      - name: Prepare stable download asset
+        run: cp build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/HER-NET-android.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-testing
+          name: HER-NET Android Testing Build
+          target_commitish: feature/mobile-figma-redesign
+          body: |
+            HER-NET Android testing build for hackathon review.
+
+            This is a prototype build. Do not rely on it in a real emergency.
+            HER-NET is not an official government or police service. In India, call 112 for immediate assistance.
+          files: apps/mobile/build/app/outputs/flutter-apk/HER-NET-android.apk
+          make_latest: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
