@@ -595,10 +595,14 @@ class _OverviewState extends State<_Overview> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
     children: [
-      const HerNetPageHeader(
-        eyebrow: 'Personal safety',
-        title: 'Your safety, at a glance.',
-        subtitle: 'One session. Trusted people. Coordinated help.',
+      HerNetPageHeader(
+        eyebrow: _activeIncidentId == null ? 'Personal safety' : 'Emergency session',
+        title: _activeIncidentId == null
+            ? 'Your safety, at a glance.'
+            : 'Your SOS is active',
+        subtitle: _activeIncidentId == null
+            ? 'One session. Trusted people. Coordinated help.'
+            : 'Your trusted network is being notified. Review updates below.',
       ),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -648,6 +652,10 @@ class _OverviewState extends State<_Overview> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.danger,
+                      minimumSize: const Size.fromHeight(58),
+                    ),
                     onPressed: _starting
                         ? null
                         : () => _startEmergency(context),
