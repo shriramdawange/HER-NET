@@ -8,7 +8,9 @@ import '../../core/app_theme.dart';
 import '../../core/location_service.dart';
 import '../../core/hernet_logo.dart';
 import '../../data/hernet_repository.dart';
+import '../activity/incident_history_page.dart';
 import '../contacts/contacts_page.dart';
+import '../map/safety_map_page.dart';
 import '../profile/profile_page.dart';
 import '../responders/responders_page.dart';
 import '../stations/stations_page.dart';
@@ -31,9 +33,9 @@ class _HomePageState extends State<HomePage> {
 
   static const _destinations = <_NavItem>[
     _NavItem(Icons.home_rounded, 'Home'),
-    _NavItem(Icons.volunteer_activism_rounded, 'Respond'),
     _NavItem(Icons.people_alt_rounded, 'Circle'),
-    _NavItem(Icons.location_city_rounded, 'Stations'),
+    _NavItem(Icons.volunteer_activism_rounded, 'Respond'),
+    _NavItem(Icons.history_rounded, 'Activity'),
     _NavItem(Icons.person_rounded, 'Profile'),
   ];
 
@@ -105,6 +107,18 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<void> _openSafetyMap() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SafetyMapPage()),
+    );
+  }
+
+  Future<void> _openStations() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const StationsPage()),
+    );
+  }
+
   Future<void> _signOut() async {
     await _stopStationMonitor();
     await Supabase.instance.client.auth.signOut();
@@ -119,10 +133,12 @@ class _HomePageState extends State<HomePage> {
         monitorReady: _stationMonitorReady,
         onStationAlertsChanged: _toggleStationAlerts,
         onOpenTab: (index) => setState(() => _tab = index),
+        onOpenMap: _openSafetyMap,
+        onOpenStations: _openStations,
       ),
-      const RespondersPage(),
       const ContactsPage(),
-      const StationsPage(),
+      const RespondersPage(),
+      const IncidentHistoryPage(),
       const ProfilePage(),
     ];
     return Scaffold(
@@ -257,12 +273,16 @@ class _Overview extends StatefulWidget {
     required this.monitorReady,
     required this.onStationAlertsChanged,
     required this.onOpenTab,
+    required this.onOpenMap,
+    required this.onOpenStations,
   });
   final String displayName;
   final bool stationAlertsEnabled;
   final bool monitorReady;
   final ValueChanged<bool> onStationAlertsChanged;
   final ValueChanged<int> onOpenTab;
+  final VoidCallback onOpenMap;
+  final VoidCallback onOpenStations;
 
   @override
   State<_Overview> createState() => _OverviewState();
@@ -519,10 +539,22 @@ class _OverviewState extends State<_Overview> {
       const _SectionTitle('Your safety tools'),
       const SizedBox(height: 10),
       Row(children: [
-        Expanded(child: _ToolTile(icon: Icons.people_alt_rounded, title: 'Safety Circle', subtitle: '$_trustedContactCount trusted ${_trustedContactCount == 1 ? 'person' : 'people'}', onTap: () => widget.onOpenTab(2))),
+        Expanded(child: _ToolTile(icon: Icons.people_alt_rounded, title: 'Safety Circle', subtitle: '$_trustedContactCount trusted ${_trustedContactCount == 1 ? 'person' : 'people'}', onTap: () => widget.onOpenTab(1))),
         const SizedBox(width: 12),
-        Expanded(child: _ToolTile(icon: Icons.location_city_rounded, title: 'Police stations', subtitle: 'Find verified help', onTap: () => widget.onOpenTab(3))),
+        Expanded(child: _ToolTile(icon: Icons.map_outlined, title: 'Live map', subtitle: 'View your GPS position', onTap: widget.onOpenMap)),
       ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _ToolTile(icon: Icons.volunteer_activism_rounded, title: 'Responders', subtitle: 'Nearby help requests', onTap: () => widget.onOpenTab(2))),
+        const SizedBox(width: 12),
+        Expanded(child: _ToolTile(icon: Icons.local_police_outlined, title: 'Police stations', subtitle: 'Find verified help', onTap: widget.onOpenStations)),
+      ]),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => widget.onOpenTab(3),
+        icon: const Icon(Icons.history_rounded),
+        label: const Text('View incident history'),
+      ),
       const SizedBox(height: 12),
       _PrivacyCard(),
       const SizedBox(height: 12),
