@@ -6,13 +6,13 @@ if not manifest.exists():
     raise SystemExit("AndroidManifest.xml not found. Run flutter create first.")
 
 content = manifest.read_text()
-application = re.search(r"<application\\b[^>]*>", content)
+application = re.search(r"<application\b[^>]*>", content)
 if not application:
     raise SystemExit("Could not find the Android application manifest element.")
 
 tag = application.group(0)
-tag = re.sub(r'\\s+android:label="[^"]*"', "", tag)
-tag = re.sub(r'\\s+android:icon="[^"]*"', "", tag)
+tag = re.sub(r'\s+android:label="[^"]*"', "", tag)
+tag = re.sub(r'\s+android:icon="[^"]*"', "", tag)
 tag = tag[:-1] + ' android:label="HER-NET" android:icon="@drawable/hernet_launcher_icon">'
 content = content[:application.start()] + tag + content[application.end():]
 manifest.write_text(content)
