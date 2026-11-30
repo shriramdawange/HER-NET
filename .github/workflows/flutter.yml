@@ -96,7 +96,7 @@ jobs:
           contents = manifest.read_text()
           contents, label_replacements = re.subn(
               r'android:label="[^"]+"',
-              'android:label="HerNet"',
+              'android:label="HER-NET"',
               contents,
               count=1,
           )
@@ -112,7 +112,7 @@ jobs:
               entry = '<uses-permission android:name="' + permission + '" />'
               if entry not in contents:
                   contents = contents.replace('<application', '    ' + entry + '\n    <application', 1)
-          if 'android:label="HerNet"' not in contents:
+          if 'android:label="HER-NET"' not in contents:
               raise SystemExit('Android application label was not set to HerNet.')
           manifest.write_text(contents)
 
