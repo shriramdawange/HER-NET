@@ -61,29 +61,37 @@ class _EmergencyVideoCallPageState extends State<EmergencyVideoCallPage> {
     InAppWebViewController controller,
     PermissionRequest request,
   ) async {
-    final requested = <Permission>[];
-    if (request.resources.contains(PermissionResourceType.CAMERA) ||
-        request.resources.contains(PermissionResourceType.CAMERA_AND_MICROPHONE)) {
-      requested.add(Permission.camera);
-    }
-    if (request.resources.contains(PermissionResourceType.MICROPHONE) ||
-        request.resources.contains(PermissionResourceType.CAMERA_AND_MICROPHONE)) {
-      requested.add(Permission.microphone);
-    }
-    if (requested.isEmpty) {
-      return PermissionResponse(
-        resources: request.resources,
-        action: PermissionResponseAction.DENY,
-      );
+    final grantedResources = <PermissionResourceType>[];
+    final asksForCombined = request.resources.contains(
+      PermissionResourceType.CAMERA_AND_MICROPHONE,
+    );
+
+    if (asksForCombined) {
+      final camera = await Permission.camera.request();
+      final microphone = await Permission.microphone.request();
+      if (camera.isGranted && microphone.isGranted) {
+        grantedResources.add(PermissionResourceType.CAMERA_AND_MICROPHONE);
+      }
+    } else {
+      if (request.resources.contains(PermissionResourceType.CAMERA)) {
+        final camera = await Permission.camera.request();
+        if (camera.isGranted) {
+          grantedResources.add(PermissionResourceType.CAMERA);
+        }
+      }
+      if (request.resources.contains(PermissionResourceType.MICROPHONE)) {
+        final microphone = await Permission.microphone.request();
+        if (microphone.isGranted) {
+          grantedResources.add(PermissionResourceType.MICROPHONE);
+        }
+      }
     }
 
-    final results = await requested.request();
-    final granted = results.values.every((status) => status.isGranted);
     return PermissionResponse(
-      resources: request.resources,
-      action: granted
-          ? PermissionResponseAction.GRANT
-          : PermissionResponseAction.DENY,
+      resources: grantedResources,
+      action: grantedResources.isEmpty
+          ? PermissionResponseAction.DENY
+          : PermissionResponseAction.GRANT,
     );
   }
 
