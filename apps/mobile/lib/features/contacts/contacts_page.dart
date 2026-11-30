@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/hernet_repository.dart';
+import '../../core/hernet_ui.dart';
 
 class ContactsPage extends StatefulWidget {
   const ContactsPage({super.key});
@@ -165,23 +166,38 @@ class _ContactsPageState extends State<ContactsPage> {
           );
         }
         final contacts = snapshot.data ?? [];
-        if (contacts.isEmpty) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(28),
-              child: Text(
-                'Your Safety Circle is empty. Add people you trust so HER-NET can prepare notification events for them.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          );
-        }
         return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 90),
-          itemCount: contacts.length,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 90),
+          itemCount: contacts.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
-            final contact = contacts[index];
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const HerNetPageHeader(
+                    eyebrow: 'Your people',
+                    title: 'Safety Circle',
+                    subtitle: 'People you trust, one tap away.',
+                  ),
+                  Text(
+                    '${contacts.length} TRUSTED CONTACTS',
+                    style: const TextStyle(
+                      color: Color(0xFF1786B4), fontSize: 10,
+                      fontWeight: FontWeight.w800, letterSpacing: .8,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (contacts.isEmpty)
+                    const HerNetInfoCard(
+                      icon: Icons.people_outline,
+                      title: 'Your circle is empty',
+                      description: 'Add people you trust so HER-NET can prepare emergency notifications for them.',
+                    ),
+                ],
+              );
+            }
+            final contact = contacts[index - 1];
             final linked = contact['contact_user_id'] != null;
             return Card(
               child: ListTile(
