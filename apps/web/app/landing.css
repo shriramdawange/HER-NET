@@ -158,7 +158,7 @@
   .hn-pilot-section { gap:30px; }
 }
 @media (max-width: 720px) {
-  .hn-container { width:min(100% - 34px,560px); }
+  .hn-container { width:min(calc(100% - 34px),560px); }
   .hn-announce { font-size:7px;gap:6px;letter-spacing:.04em; }
   .hn-nav { min-height:67px; }
   .hn-mark { width:35px;height:35px; }
