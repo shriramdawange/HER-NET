@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/location_service.dart';
+import '../../core/app_theme.dart';
 import '../../core/push_notification_service.dart';
 import '../../data/hernet_repository.dart';
 import '../contacts/contacts_page.dart';
@@ -152,14 +153,19 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(11),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/branding/hernet_logo.png',
+                width: 38,
+                height: 38,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.shield_rounded,
+                  size: 30,
+                  color: AppTheme.brand,
+                ),
               ),
-              child: Icon(Icons.shield_rounded, color: Theme.of(context).colorScheme.primary, size: 21),
             ),
             const SizedBox(width: 10),
             const Column(
