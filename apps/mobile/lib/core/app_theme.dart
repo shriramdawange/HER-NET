@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
-  static const Color brand = Color(0xFFD94691);
-  static const Color ink = Color(0xFF221A2B);
-  static const Color canvas = Color(0xFFFFF8FC);
+  static const Color brand = Color(0xFF0F5E83);
+  static const Color ink = Color(0xFF04202E);
+  static const Color canvas = Color(0xFFF4F9FC);
 
   static ThemeData get light {
     final scheme = ColorScheme.fromSeed(
@@ -27,15 +27,15 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: Color(0xFFF1E7EF)),
+          side: const BorderSide(color: Color(0xFFD7E8F0)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFFFF9FC),
+        fillColor: const Color(0xFFF8FBFD),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFEBDDE7)),
+          borderSide: const BorderSide(color: Color(0xFFD7E8F0)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),

@@ -13,6 +13,23 @@ Future<void> herNetFirebaseBackgroundHandler(RemoteMessage message) async {
 }
 
 class PushNotificationService with WidgetsBindingObserver {
+  final StreamController<String> _incidentTapController = StreamController<String>.broadcast();
+  String? _pendingIncidentId;
+  Stream<String> get incidentTaps => _incidentTapController.stream;
+  String? takePendingIncidentId() {
+    final id = _pendingIncidentId;
+    _pendingIncidentId = null;
+    return id;
+  }
+  void _openIncident(String? incidentId) {
+    final id = incidentId?.trim();
+    if (id == null || id.isEmpty) return;
+    if (_incidentTapController.hasListener) {
+      _incidentTapController.add(id);
+    } else {
+      _pendingIncidentId = id;
+    }
+  }
   PushNotificationService._();
 
   static final PushNotificationService instance = PushNotificationService._();
@@ -46,11 +63,7 @@ class PushNotificationService with WidgetsBindingObserver {
     await _localNotifications.initialize(
       settings: settings,
       onDidReceiveNotificationResponse: (response) {
-        scaffoldMessengerKey.currentState?.showSnackBar(
-          const SnackBar(
-            content: Text('Open HER-NET and review the Respond tab.'),
-          ),
-        );
+        _openIncident(response.payload);
       },
     );
     await _localNotifications
@@ -102,6 +115,14 @@ class PushNotificationService with WidgetsBindingObserver {
       await _initializeLocalNotifications();
       FirebaseMessaging.onBackgroundMessage(herNetFirebaseBackgroundHandler);
 
+      final launchDetails = await _localNotifications.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true) {
+        _openIncident(launchDetails?.notificationResponse?.payload);
+      }
+      final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+      if (initialMessage != null) {
+        _openIncident(initialMessage.data['incident_id']?.toString());
+      }
       // FCM displays notification payloads in background or terminated states.
       // Foreground messages need an explicit local notification.
       _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
@@ -110,15 +131,8 @@ class PushNotificationService with WidgetsBindingObserver {
         }));
       });
 
-      _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((
-        message,
-      ) {
-        final title = message.notification?.title ?? 'Safety update';
-        scaffoldMessengerKey.currentState?.showSnackBar(
-          SnackBar(
-            content: Text('$title — open the Respond tab to review the alert.'),
-          ),
-        );
+      _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        _openIncident(message.data['incident_id']?.toString());
       });
 
       // Use the FCM registration token, not the Firebase Installation ID.

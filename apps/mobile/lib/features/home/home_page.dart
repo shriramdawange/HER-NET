@@ -23,6 +23,7 @@ class _HomePageState extends State<HomePage> {
   final _repository = HerNetRepository();
   final _location = LocationService();
   StreamSubscription<Position>? _stationSubscription;
+  StreamSubscription<String>? _incidentTapSubscription;
   bool _stationAlertsEnabled = false;
   bool _stationMonitorReady = false;
   int _tab = 0;
@@ -31,6 +32,24 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _loadStationPreference();
+    final push = PushNotificationService.instance;
+    _incidentTapSubscription = push.incidentTaps.listen((incidentId) {
+      if (!mounted) return;
+      setState(() => _tab = 1);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Emergency alert opened · ${incidentId.substring(0, 8).toUpperCase()}')),
+      );
+    });
+    final pendingIncidentId = push.takePendingIncidentId();
+    if (pendingIncidentId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _tab = 1);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Emergency alert opened · ${pendingIncidentId.substring(0, 8).toUpperCase()}')),
+        );
+      });
+    }
   }
 
   Future<void> _loadStationPreference() async {
@@ -94,6 +113,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _stationSubscription?.cancel();
+    _incidentTapSubscription?.cancel();
     super.dispose();
   }
 
@@ -112,9 +132,27 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'HER-NET',
-          style: TextStyle(fontWeight: FontWeight.w800),
+        title: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(Icons.shield_rounded, color: Theme.of(context).colorScheme.primary, size: 21),
+            ),
+            const SizedBox(width: 10),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('HER-NET', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: .5)),
+                Text('YOUR SAFETY NETWORK', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+              ],
+            ),
+          ],
         ),
         actions: [
           IconButton(
@@ -134,6 +172,9 @@ class _HomePageState extends State<HomePage> {
       ),
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(
+        elevation: 0,
+        backgroundColor: Colors.white,
+        indicatorColor: Theme.of(context).colorScheme.primaryContainer,
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
@@ -517,7 +558,7 @@ class _OverviewState extends State<_Overview> {
       const SizedBox(height: 18),
       if (_activeIncidentId == null)
         Card(
-          color: const Color(0xFFFFECF5),
+          color: const Color(0xFFE1F2FA),
           child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
@@ -571,7 +612,7 @@ class _OverviewState extends State<_Overview> {
         ),
       if (_activeIncidentId != null)
         Card(
-          color: const Color(0xFFFFECF5),
+          color: const Color(0xFFE1F2FA),
           child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
@@ -683,7 +724,7 @@ class _OverviewState extends State<_Overview> {
           ),
           secondary: const Icon(
             Icons.local_police_outlined,
-            color: Color(0xFFD94691),
+            color: Color(0xFF0F5E83),
           ),
         ),
       ),
@@ -726,7 +767,7 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     child: ListTile(
       contentPadding: const EdgeInsets.all(16),
-      leading: Icon(icon, color: const Color(0xFFD94691), size: 28),
+      leading: Icon(icon, color: const Color(0xFF0F5E83), size: 28),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 5),

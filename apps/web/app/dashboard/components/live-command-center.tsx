@@ -424,7 +424,7 @@ export function LiveCommandCenter({ role }: Props) {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(objectUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       setNotice(`Investigation JSON downloaded · snapshot v${data.version} · SHA-256 ${data.sha256}`);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Could not download the investigation file.");

@@ -1,23 +1,23 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --ink: #242131;
-  --muted: #777487;
-  --subtle: #9a97a7;
-  --line: #ebe8f0;
+  --ink: #04202e;
+  --muted: #5f7886;
+  --subtle: #8096a2;
+  --line: #d7e8f0;
   --surface: #ffffff;
-  --canvas: #f7f6fa;
-  --navy: #29213b;
-  --navy-soft: #3a3150;
-  --purple: #735b94;
-  --purple-soft: #eeeafa;
+  --canvas: #f4f9fc;
+  --navy: #04202e;
+  --navy-soft: #0a3c55;
+  --purple: #0f5e83;
+  --purple-soft: #e1f2fa;
   --red: #d44d61;
   --red-soft: #fff0f1;
   --amber: #ad782b;
   --amber-soft: #fff6e8;
   --green: #2f866f;
   --green-soft: #eaf7f1;
-  --shadow: 0 12px 34px rgba(38, 30, 58, .055);
+  --shadow: 0 12px 34px rgba(4, 32, 46, .07);
 }
 
 * { box-sizing: border-box; }
