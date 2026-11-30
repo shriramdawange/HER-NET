@@ -72,7 +72,7 @@ export default function Home() {
             <a href="#platform">Platform</a>
             <a href="#pilot">Pilot status</a>
           </div>
-          <a className="hn-nav-cta" href="/login">Police console <Arrow /></a>
+          <a className="hn-nav-cta" href={downloadUrl}><span className="hn-download-icon">↓</span> Download app</a>
         </nav>
       </header>
 
