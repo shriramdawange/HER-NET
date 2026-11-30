@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { signOut } from "@/app/login/actions";
 
@@ -38,7 +39,7 @@ export function AdminShell({ email, role, stationId, children }: Props) {
       {menuOpen && <button className="sidebar-overlay" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
       <aside className={"sidebar" + (menuOpen ? " open" : "")}>
         <div className="brand-lockup">
-          <div className="brand-mark">H</div>
+          <Image src="/hernet_logo.png" alt="HER-NET" width={38} height={38} className="brand-mark-image" priority />
           <div><div className="brand-name">HER-NET</div><div className="brand-subtitle">POLICE COMMAND CONSOLE</div></div>
         </div>
         <div className="sidebar-divider" />
